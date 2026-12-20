@@ -68,7 +68,7 @@
 - 오답 통계는 11-06부터만 쌓였다. 며칠 지나면 자주 틀리는 유형을 보고 문항 보강을 검토한다.
 - 용법·유의어 오답 선택지 중 "이것도 맞지 않나" 싶은 것이 신고되면 해당 항목만 고친다(`data/n4/usage.json`, `synonym.json`).
 - **로드맵 확정(2026-12-20)**: N3 2027-07 → N2 2027-12 → N1 2028-07. 날짜는 추정치이고, 공식 공지가 나오면 `data/levels.json`만 고친다(`ROADMAP.md`). 상단 D-day는 이미 N3를 세고 있고, 앱이 다루는 데이터는 아직 N4다(`CURRENT_LEVEL = "n4"`).
-- **N3 데이터는 GPT가 작성한다**: 보낼 프롬프트는 `prompts/gpt-n3-content.md`, 검사는 `npm run validate -- n3`. GPT의 PR은 Claude가 점검한 뒤 병합한다.
+- **N3 데이터는 GPT가 작성한다**: 작업 큐는 `prompts/README.md`, 프롬프트는 `prompts/gpt-n3-content.md`. 기본 방식은 **ChatGPT 채팅에서 JSON을 받아 사용자가 Claude에게 붙여넣는 것**이다. Claude가 `npm run validate -- n3`로 검사하고, N4와 겹치는 단어를 걸러내고, KanjiVG 획순을 넣어 배포한다.
 - **암기 앱 전환(카드 + 간격 반복)**: 제안만 한 상태이고 사용자 승인 대기 중이다. 탭 3개 제한이 있으므로 기존 탭 안에 넣는 방향이다.
 
 ## 6. 인수인계 로그 (Claude ↔ GPT)
