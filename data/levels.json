@@ -1,3 +1,10 @@
 [
-  { "id": "n4", "label": "JLPT N4", "status": "active", "examDate": "2026-12-06" }
+  { "id": "n4", "label": "N4", "status": "done", "examDate": "2026-12-06", "examConfirmed": true,
+    "registration": { "start": "2026-09-01", "end": "2026-09-20", "confirmed": true } },
+  { "id": "n3", "label": "N3", "status": "next", "examDate": "2027-07-04", "examConfirmed": false,
+    "registration": { "start": "2027-04-01", "end": "2027-04-19", "confirmed": false } },
+  { "id": "n2", "label": "N2", "status": "planned", "examDate": "2027-12-05", "examConfirmed": false,
+    "registration": { "start": "2027-09-01", "end": "2027-09-20", "confirmed": false } },
+  { "id": "n1", "label": "N1", "status": "planned", "examDate": "2028-07-02", "examConfirmed": false,
+    "registration": { "start": "2028-04-01", "end": "2028-04-19", "confirmed": false } }
 ]

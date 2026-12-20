@@ -1,4 +1,4 @@
-const CURRENT_LEVEL = "n4"; // active JLPT level; see data/levels.json. Switch this (and eventually add a picker) once a new level's data/<level>/ folder exists.
+const CURRENT_LEVEL = "n4"; // active JLPT level (its quiz data); data/levels.json is the exam roadmap the topbar counts down to. Switch this (and eventually add a picker) once a new level's data/<level>/ folder exists.
 const QUIZ_RESULTS_KEY = `jlpt_quiz_results_${CURRENT_LEVEL}`;
 
 // Every data file is fetched once per page load and shared from here. Each
@@ -280,11 +280,41 @@ function dayLabel(dateStr) {
 // used to fill were removed on 2026-10-17 — the owner had been looking at them
 // for four days and called them "쓸대없는 모니터". The plan itself stays in
 // plan.json, because this one line is the part of it that was being read.
-function renderTopbar(plan) {
+// The exam roadmap (2026-12-20, "내년에는 3급 2급 1급까지"): N3 2027-07 →
+// N2 2027-12 → N1 2028-07, one level per sitting because JLPT runs twice a
+// year and a sitting takes one level. data/levels.json holds the dates; a date
+// or registration window not yet announced officially carries
+// `confirmed: false` and is labelled 예정/예상 on screen, so an estimate is
+// never shown as fact. Update the file (and flip `confirmed`) when the
+// JLPT 한국 실시기관 publishes the real dates.
+function nextExam(levels, today) {
+  return levels.find((l) => l.examDate >= today) || null;
+}
+
+function registrationLine(level, today) {
+  const reg = level && level.registration;
+  if (!reg) return "";
+  const range = `${Number(reg.start.slice(5, 7))}/${Number(reg.start.slice(8))}~${Number(reg.end.slice(5, 7))}/${Number(reg.end.slice(8))}`;
+  const tag = reg.confirmed ? "" : " (작년 기준 예상 · 공식 공지 확인)";
+  if (today < reg.start) return `${level.label} 접수 시작까지 D-${daysUntil(reg.start)} · ${range}${tag}`;
+  if (today <= reg.end) return `${level.label} 접수 중 · 마감 D-${daysUntil(reg.end)} · ${range}${tag}`;
+  return "";
+}
+
+function renderTopbar(plan, levels) {
   const today = todayStr();
   const ddayEl = document.getElementById("dday");
-  const diff = daysUntil(plan.examDate);
-  ddayEl.textContent = diff > 0 ? `시험까지 D-${diff}` : diff === 0 ? "오늘이 시험일입니다!" : "시험이 종료되었습니다";
+  const exam = nextExam(levels || [], today);
+  if (exam) {
+    const diff = daysUntil(exam.examDate);
+    const when = `${exam.examDate.replace(/-/g, ".")}${exam.examConfirmed ? "" : " 예정"}`;
+    ddayEl.textContent = diff > 0 ? `${exam.label} 시험까지 D-${diff} (${when})` : `오늘이 ${exam.label} 시험일입니다!`;
+  } else {
+    ddayEl.textContent = "예정된 시험이 없습니다";
+  }
+  const regEl = document.getElementById("exam-reg");
+  regEl.textContent = registrationLine(exam, today);
+  regEl.hidden = !regEl.textContent;
 
   const week = findWeek(today, plan.weeks);
   const taskEl = document.getElementById("today-task");
@@ -2762,7 +2792,8 @@ async function init() {
   setupRadicalMask();
   setupExam();
   setupWriting();
-  renderTopbar(await levelJson("plan"));
+  const [plan, levels] = await Promise.all([levelJson("plan"), loadJson("data/levels.json")]);
+  renderTopbar(plan, levels);
 }
 
 init();
