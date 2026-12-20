@@ -107,7 +107,8 @@ main {
 }
 /* No display rule: [hidden] hides it outside the plan period. */
 
-.quiz-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* :not([hidden]) — a bare display would beat [hidden] (the .quiz-replay trap) and keep the grid on screen behind the count picker. */
+.quiz-buttons:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .quiz-type-btn.done-today { background: var(--good); }
 
 /* 오답 노트, on the 쪽지시험 start screen. Collapsed per type with <details>, so a
@@ -379,3 +380,28 @@ main {
 .stats-types, .stats-list { margin: 8px 0; padding-left: 18px; font-size: 0.9rem; }
 .stats-head { margin: 8px 0 4px; font-size: 0.9rem; color: var(--muted, #666); }
 .stats-drills { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* 암기 카드 */
+.cards-box { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 4px 0 16px; }
+.cards-box h3 { margin: 0 0 6px; font-size: 1rem; }
+.cards-status { margin: 0 0 10px; color: var(--muted); font-size: 0.9rem; }
+.card-face { border: 1px solid var(--border); border-radius: 14px; padding: 22px 14px; text-align: center; cursor: pointer; min-height: 180px; }
+.card-word { font-size: 2.767rem; font-weight: 600; margin: 8px 0; }
+.card-tap { color: var(--muted); font-size: 0.9rem; margin: 14px 0 0; }
+.card-reading { font-size: 1.6rem; margin: 6px 0; }
+.card-meaning { font-size: 1.3rem; font-weight: 600; margin: 6px 0 14px; }
+.card-example { font-size: 1.15rem; line-height: 1.6; margin: 6px 0 2px; text-align: left; }
+.card-example-ko { color: var(--muted); font-size: 0.95rem; margin: 0; text-align: left; }
+.card-grade:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.card-summary { font-size: 1.1rem; line-height: 1.6; }
+#cards-start, #card-say, .card-quit { width: 100%; }
+#card-say, .card-quit { margin-top: 10px; }
+
+/* 문제 수 고르기 · 그만두기 */
+.quiz-count { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.quiz-count-title { margin: 0 0 10px; font-weight: 600; }
+.quiz-count-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.quiz-count-options .btn { background: none; color: var(--accent); border: 1px solid var(--accent); }
+.quiz-count-options .btn.preferred { background: var(--accent); color: var(--accent-text); }
+#quiz-count-cancel, .quiz-quit { width: 100%; }
+.quiz-quit { margin-top: 18px; }
