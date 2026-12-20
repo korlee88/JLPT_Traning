@@ -1811,7 +1811,11 @@ async function main() {
         const counts = new Map();
         let sum = 0;
         let n = 0;
-        for (let i = 0; i < 2000; i++) {
+        // 6,000 rounds, not 2,000: about 20 characters have freq 1, and at 2,000
+        // each was drawn ~6 times, so one of them went undrawn in roughly 1 run
+        // in 20 and the reachability check below failed at random (2026-12-20).
+        // At 6,000 each is drawn ~18 times and a miss is ~1 in a million runs.
+        for (let i = 0; i < 6000; i++) {
           for (const c of buildWritePool(5)) {
             counts.set(c.char, (counts.get(c.char) || 0) + 1);
             sum += c.freq;
