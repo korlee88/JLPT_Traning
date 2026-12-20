@@ -149,7 +149,10 @@ function setupTabs() {
       // Not guarded like renderRadicalTab: the counts move with every round, so
       // this repaints each time the tab is opened. Still not at startup — its
       // fetches would delay the 오늘 체크 screen for a list nobody is looking at.
-      if (btn.dataset.tab === "quiz") renderWrongNote();
+      if (btn.dataset.tab === "quiz") {
+        renderWrongNote();
+        renderCardStatus();
+      }
       // Repainted on open for the same reason as the 복습 노트: the stored
       // section results move, and the exam.json fetch has no business delaying
       // the first screen.
@@ -375,17 +378,82 @@ function playCurrentScript(speed) {
   renderReplayButtons();
 }
 
+// 문제 수 고르기 (2026-12-20, "쪽지시험 과목을 고르면 몇개풀건지 고를수 있게해줘").
+// Tapping a subject no longer starts it: the subject buttons give way to a row
+// of counts, and the one highlighted is the count last chosen for that subject
+// — or its default (roundSizeFor) the first time — so a learner who always
+// does 20 taps the same place every day. A round is still capped at the file's
+// entry count, and the review share is computed from whatever size is chosen.
+const QUIZ_COUNT_OPTIONS = [5, 10, 15, 20, 30, 50];
+const QUIZ_COUNT_KEY = `jlpt_quiz_count_${CURRENT_LEVEL}`;
+
+function loadQuizCounts() {
+  try {
+    return JSON.parse(localStorage.getItem(QUIZ_COUNT_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function preferredCount(type) {
+  const n = loadQuizCounts()[type];
+  return QUIZ_COUNT_OPTIONS.includes(n) ? n : roundSizeFor(type);
+}
+
+function showCountPicker(type) {
+  const preferred = preferredCount(type);
+  document.getElementById("quiz-count-title").textContent = `${QUIZ_TYPE_LABELS[type]} — 몇 문제 풀까요?`;
+  const box = document.getElementById("quiz-count-options");
+  box.innerHTML = "";
+  const options = QUIZ_COUNT_OPTIONS.includes(preferred) ? QUIZ_COUNT_OPTIONS : [...QUIZ_COUNT_OPTIONS, preferred].sort((a, b) => a - b);
+  for (const n of options) {
+    const btn = document.createElement("button");
+    btn.className = "btn count-btn" + (n === preferred ? " preferred" : "");
+    btn.dataset.count = n;
+    btn.textContent = `${n}문제`;
+    btn.addEventListener("click", () => {
+      const counts = loadQuizCounts();
+      counts[type] = n;
+      try {
+        localStorage.setItem(QUIZ_COUNT_KEY, JSON.stringify(counts));
+      } catch {
+        /* the choice just won't be remembered */
+      }
+      hideCountPicker();
+      startQuiz(type, { size: n });
+    });
+    box.appendChild(btn);
+  }
+  document.getElementById("quiz-buttons").hidden = true;
+  document.getElementById("cards-box").hidden = true;
+  document.getElementById("quiz-count").hidden = false;
+}
+
+function hideCountPicker() {
+  document.getElementById("quiz-count").hidden = true;
+  document.getElementById("quiz-buttons").hidden = false;
+  document.getElementById("cards-box").hidden = false;
+}
+
+// 그만두기 mid-round (same message). Answers already given stay recorded — each
+// one went through recordAnswerOutcome as it was made — but an unfinished
+// round earns no ✓ badge.
+function quitQuiz() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  document.getElementById("quiz-play").hidden = true;
+  document.getElementById("quiz-result").hidden = true;
+  document.getElementById("quiz-start").hidden = false;
+  renderQuizStartStatus();
+  renderWrongNote();
+  renderCardStatus();
+}
+
 function setupQuiz() {
-  document.getElementById("start-hiragana").addEventListener("click", () => startQuiz("hiragana"));
-  document.getElementById("start-katakana").addEventListener("click", () => startQuiz("katakana"));
-  document.getElementById("start-loanword").addEventListener("click", () => startQuiz("loanword"));
-  document.getElementById("start-vocab").addEventListener("click", () => startQuiz("vocab"));
-  document.getElementById("start-kanji").addEventListener("click", () => startQuiz("kanji"));
-  document.getElementById("start-synonym").addEventListener("click", () => startQuiz("synonym"));
-  document.getElementById("start-usage").addEventListener("click", () => startQuiz("usage"));
-  document.getElementById("start-grammar").addEventListener("click", () => startQuiz("grammar"));
-  document.getElementById("start-reading").addEventListener("click", () => startQuiz("reading"));
-  document.getElementById("start-listening").addEventListener("click", () => startQuiz("listening"));
+  document.querySelectorAll(".quiz-type-btn").forEach((btn) =>
+    btn.addEventListener("click", () => showCountPicker(btn.dataset.type))
+  );
+  document.getElementById("quiz-count-cancel").addEventListener("click", hideCountPicker);
+  document.getElementById("quiz-quit").addEventListener("click", quitQuiz);
   document.getElementById("quiz-next").addEventListener("click", nextQuestion);
   document.getElementById("quiz-replay").addEventListener("click", () => playCurrentScript("normal"));
   document.getElementById("quiz-replay-slow").addEventListener("click", () => playCurrentScript("slow"));
@@ -394,6 +462,7 @@ function setupQuiz() {
     document.getElementById("quiz-start").hidden = false;
     renderQuizStartStatus();
     renderWrongNote();
+    renderCardStatus();
   });
   renderQuizStartStatus();
 }
@@ -1053,6 +1122,208 @@ function buildQuizPool(items, keyField, size, schedule = {}) {
   return shuffle(pool);
 }
 
+// ---------- 암기 카드 ----------
+// Asked for on 2026-12-20 ("암기 앱으로 진화 시키자"): N3 is ~3,700 words and
+// N1 ~10,000, too many to meet only as quiz questions. A card shows the word,
+// you try to recall its reading and meaning, flip, and say whether you knew it.
+//
+// Its OWN record (CARDS_KEY), not the quiz schedule. A self-graded "알았다" is
+// the least trustworthy signal in the app — the reason 쓰기 연습 keeps no
+// record at all — so it must not move the boxes the quizzes check honestly.
+// The two still meet in the right place: a word drilled here comes up in the
+// quiz on the quiz's own schedule, which is where a soft "알았다" gets tested.
+//
+// Same intervals as the quiz (REVIEW_INTERVALS). New cards are rationed per day
+// (CARDS_NEW_PER_DAY) the way any spaced-repetition deck has to be: without a
+// cap, a big first session turns into a review pile nobody can clear a week
+// later — what the old 복습 노트 became at 359 items.
+const CARDS_KEY = `jlpt_cards_${CURRENT_LEVEL}`;
+const CARDS_NEW_PER_DAY = 10;
+const CARD_SOURCES = ["kanji", "vocab"];
+
+function loadCards() {
+  let store = null;
+  try {
+    store = JSON.parse(localStorage.getItem(CARDS_KEY));
+  } catch {
+    store = null;
+  }
+  if (!store || store.version !== 1 || !store.cards) store = { version: 1, cards: {} };
+  if (!store.newToday || store.newToday.day !== todayStr()) store.newToday = { day: todayStr(), count: 0 };
+  return store;
+}
+
+function saveCards(store) {
+  try {
+    localStorage.setItem(CARDS_KEY, JSON.stringify(store));
+  } catch {
+    /* localStorage unavailable — cards just won't be remembered */
+  }
+}
+
+// One card per word across kanji.json and vocab.json; a word in both keeps the
+// kanji.json entry (its example has the word in kanji, which is what a card
+// should show).
+async function buildCardDeck() {
+  const files = await Promise.all(CARD_SOURCES.map((t) => levelJson(t)));
+  const deck = new Map();
+  files.forEach((items, i) => {
+    for (const e of items) {
+      if (!e.word || deck.has(e.word)) continue;
+      const example =
+        CARD_SOURCES[i] === "kanji"
+          ? { ja: e.sentence, ko: e.sentenceKo }
+          : { ja: e.blank ? e.blank.replace("（　）", e.blankAnswer) : "", ko: e.blankKo };
+      deck.set(e.word, { word: e.word, reading: e.reading, meaning: e.meaning, example });
+    }
+  });
+  return [...deck.values()];
+}
+
+// Today's queue: every due card (most overdue first, lowest box breaking ties,
+// shuffled within a tie — the dueKeys lesson), then new cards up to what is
+// left of today's ration.
+function buildCardQueue(deck, store) {
+  const byWord = new Map(deck.map((c) => [c.word, c]));
+  const due = dueKeys(store.cards).filter((w) => byWord.has(w)).map((w) => byWord.get(w));
+  const room = Math.max(0, CARDS_NEW_PER_DAY - store.newToday.count);
+  const fresh = shuffle(deck.filter((c) => !store.cards[c.word])).slice(0, room);
+  return { due, fresh };
+}
+
+async function renderCardStatus() {
+  const el = document.getElementById("cards-status");
+  const btn = document.getElementById("cards-start");
+  const deck = await buildCardDeck();
+  const store = loadCards();
+  const { due, fresh } = buildCardQueue(deck, store);
+  const known = Object.values(store.cards).filter((c) => c.box >= MASTERED_BOX).length;
+  const seen = Object.keys(store.cards).length;
+  if (!due.length && !fresh.length) {
+    el.textContent = `오늘 카드를 다 봤습니다. 내일 다시 오세요. (본 카드 ${seen} / ${deck.length})`;
+    btn.hidden = true;
+  } else {
+    el.textContent = `오늘 복습 ${due.length}장 · 새 카드 ${fresh.length}장 · 지금까지 ${seen}/${deck.length}장${known ? ` (외움 ${known})` : ""}`;
+    btn.hidden = false;
+  }
+}
+
+const cards = { queue: [], current: null, flipped: false, missed: new Set(), good: 0, again: 0 };
+
+async function startCards() {
+  const deck = await buildCardDeck();
+  const store = loadCards();
+  const { due, fresh } = buildCardQueue(deck, store);
+  cards.queue = [...due, ...fresh];
+  cards.fresh = new Set(fresh.map((c) => c.word));
+  cards.missed = new Set();
+  cards.good = 0;
+  cards.again = 0;
+  if (!cards.queue.length) return renderCardStatus();
+  document.getElementById("quiz-start").hidden = true;
+  document.getElementById("quiz-result").hidden = true;
+  document.getElementById("card-play").hidden = false;
+  document.getElementById("card-done").hidden = true;
+  showCard();
+}
+
+function showCard() {
+  const c = (cards.current = cards.queue[0]);
+  cards.flipped = false;
+  document.getElementById("card-face").hidden = false;
+  document.getElementById("card-progress").textContent = `남은 카드 ${cards.queue.length}장${cards.fresh.has(c.word) && !cards.missed.has(c.word) ? " · 새 카드" : ""}`;
+  document.getElementById("card-word").textContent = c.word;
+  document.getElementById("card-tap").hidden = false;
+  document.getElementById("card-back").hidden = true;
+  document.getElementById("card-grade").hidden = true;
+  document.getElementById("card-say").hidden = true;
+}
+
+function flipCard() {
+  if (cards.flipped || !cards.current) return;
+  const c = cards.current;
+  cards.flipped = true;
+  // kana-only words would just repeat the front
+  const reading = document.getElementById("card-reading");
+  reading.textContent = c.reading && c.reading !== c.word ? c.reading : "";
+  reading.hidden = !reading.textContent;
+  document.getElementById("card-meaning").textContent = c.meaning || "";
+  document.getElementById("card-example").textContent = c.example.ja || "";
+  document.getElementById("card-example-ko").textContent = c.example.ko || "";
+  document.getElementById("card-tap").hidden = true;
+  document.getElementById("card-back").hidden = false;
+  document.getElementById("card-grade").hidden = false;
+  document.getElementById("card-say").hidden = !("speechSynthesis" in window);
+  speak(c.reading || c.word, ANSWER_SPEECH_RATE);
+}
+
+// 알았다: one box up — except a card missed earlier this session, which only
+// earns tomorrow (box 1): getting it right two minutes after seeing the answer
+// is not recall. 몰랐다: box 0, and the card goes to the back of today's queue
+// until it is known.
+function gradeCard(knew) {
+  const c = cards.current;
+  if (!c || !cards.flipped) return;
+  const store = loadCards();
+  const prev = store.cards[c.word];
+  if (!prev) store.newToday.count += 1;
+  const box = knew ? (cards.missed.has(c.word) ? 1 : Math.min((prev ? prev.box : 0) + 1, MASTERED_BOX)) : 0;
+  store.cards[c.word] = {
+    box,
+    due: addDays(todayStr(), REVIEW_INTERVALS[box]),
+    n: ((prev && prev.n) || 0) + 1,
+    miss: ((prev && prev.miss) || 0) + (knew ? 0 : 1),
+  };
+  saveCards(store);
+  cards.queue.shift();
+  if (knew) cards.good += 1;
+  else {
+    cards.again += 1;
+    cards.missed.add(c.word);
+    cards.queue.push(c);
+  }
+  if (cards.queue.length) showCard();
+  else finishCards();
+}
+
+function finishCards() {
+  cards.current = null;
+  document.getElementById("card-face").hidden = true;
+  document.getElementById("card-grade").hidden = true;
+  document.getElementById("card-say").hidden = true;
+  document.getElementById("card-progress").textContent = "";
+  document.getElementById("card-summary").textContent = `오늘 카드 끝! 알았다 ${cards.good} · 몰랐다 ${cards.again}`;
+  document.getElementById("card-done").hidden = false;
+  document.getElementById("card-quit").textContent = "목록으로";
+}
+
+function quitCards() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  cards.current = null;
+  document.getElementById("card-play").hidden = true;
+  document.getElementById("card-quit").textContent = "그만두기";
+  document.getElementById("quiz-start").hidden = false;
+  renderCardStatus();
+}
+
+function setupCards() {
+  document.getElementById("cards-start").addEventListener("click", startCards);
+  const face = document.getElementById("card-face");
+  face.addEventListener("click", flipCard);
+  face.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      flipCard();
+    }
+  });
+  document.getElementById("card-good").addEventListener("click", () => gradeCard(true));
+  document.getElementById("card-again").addEventListener("click", () => gradeCard(false));
+  document.getElementById("card-say").addEventListener("click", () => {
+    if (cards.current) speak(cards.current.reading || cards.current.word, ANSWER_SPEECH_RATE);
+  });
+  document.getElementById("card-quit").addEventListener("click", quitCards);
+}
+
 // Which quiz types get the "같은 글자를 쓰는 다른 단어" line, and which files the
 // related words are drawn from. Crossing kanji.json with vocab.json is what makes
 // it worth having: measured over the current data it lifts the share of questions
@@ -1237,7 +1508,7 @@ function addChoiceGlosses(buttons) {
   });
 }
 
-async function startQuiz(type, { focusKeys = null } = {}) {
+async function startQuiz(type, { focusKeys = null, size = null } = {}) {
   const items = await levelJson(type);
   if (XREF_TYPES.includes(type)) await Promise.all([buildXrefIndex(), buildRadicalIndex()]);
   // 독해/문법 don't use the cross-reference note, but their tapped words show a
@@ -1249,7 +1520,7 @@ async function startQuiz(type, { focusKeys = null } = {}) {
   quiz.allItems = items;
   const keyField = QUIZ_KEY_FIELD[type];
   const schedule = loadReview().types[type] || {};
-  const roundSize = roundSizeFor(type);
+  const roundSize = size || roundSizeFor(type);
   quiz.wrongOnly = !!focusKeys;
   if (focusKeys) {
     const want = new Set(focusKeys);
@@ -2792,8 +3063,12 @@ async function init() {
   setupRadicalMask();
   setupExam();
   setupWriting();
+  setupCards();
   const [plan, levels] = await Promise.all([levelJson("plan"), loadJson("data/levels.json")]);
   renderTopbar(plan, levels);
+  // After the topbar: the deck needs kanji.json + vocab.json, which must not
+  // hold up the first line on screen.
+  renderCardStatus();
 }
 
 init();

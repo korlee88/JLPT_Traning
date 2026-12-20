@@ -47,8 +47,23 @@
       <div class="card">
         <h2>쪽지시험</h2>
         <div id="quiz-start">
-          <p>무작위로 출제됩니다. 가나 15문제, 문자·어휘 10문제, 나머지 쪽지시험 5문제.</p>
-          <div class="quiz-buttons">
+          <!-- 암기 카드 (2026-12-20, "암기 앱으로 진화"): flip a word, grade yourself.
+               Its own spaced-repetition record, separate from the quiz schedule. -->
+          <section id="cards-box" class="cards-box">
+            <h3>🃏 암기 카드</h3>
+            <p id="cards-status" class="cards-status">단어를 보고 뜻과 읽기를 떠올린 뒤 뒤집어 확인하세요.</p>
+            <button id="cards-start" class="btn">카드 시작</button>
+          </section>
+          <p>무작위로 출제됩니다. 과목을 누르면 몇 문제 풀지 고를 수 있습니다.</p>
+          <!-- 문제 수 고르기 (2026-12-20): shown in place of the subject buttons
+               once one is tapped. The highlighted count is the last one chosen
+               for that subject, or its default. -->
+          <div id="quiz-count" class="quiz-count" hidden>
+            <p id="quiz-count-title" class="quiz-count-title"></p>
+            <div id="quiz-count-options" class="quiz-count-options"></div>
+            <button id="quiz-count-cancel" class="btn secondary">취소</button>
+          </div>
+          <div class="quiz-buttons" id="quiz-buttons">
             <button id="start-hiragana" class="btn quiz-type-btn" data-type="hiragana">히라가나 쪽지시험</button>
             <button id="start-katakana" class="btn quiz-type-btn" data-type="katakana">가타카나 쪽지시험</button>
             <button id="start-loanword" class="btn quiz-type-btn" data-type="loanword">외래어 쪽지시험</button>
@@ -92,6 +107,29 @@
           <button id="quiz-say" class="btn" hidden>🔊 발음 듣기</button>
           <p id="quiz-note" class="quiz-note" hidden lang="ja"></p>
           <button id="quiz-next" class="btn" hidden>다음</button>
+          <button id="quiz-quit" class="btn secondary quiz-quit">그만두기</button>
+        </div>
+        <div id="card-play" hidden>
+          <p id="card-progress" class="quiz-progress"></p>
+          <div id="card-face" class="card-face" role="button" tabindex="0">
+            <p id="card-word" class="card-word" lang="ja"></p>
+            <p id="card-tap" class="card-tap">눌러서 뒤집기</p>
+            <div id="card-back" hidden>
+              <p id="card-reading" class="card-reading" lang="ja"></p>
+              <p id="card-meaning" class="card-meaning"></p>
+              <p id="card-example" class="card-example" lang="ja"></p>
+              <p id="card-example-ko" class="card-example-ko"></p>
+            </div>
+          </div>
+          <div id="card-grade" class="card-grade" hidden>
+            <button id="card-again" class="btn secondary">몰랐다</button>
+            <button id="card-good" class="btn">알았다</button>
+          </div>
+          <button id="card-say" class="btn secondary" hidden>🔊 발음 듣기</button>
+          <div id="card-done" hidden>
+            <p id="card-summary" class="card-summary"></p>
+          </div>
+          <button id="card-quit" class="btn secondary card-quit">그만두기</button>
         </div>
         <div id="quiz-result" hidden>
           <p id="quiz-score"></p>
