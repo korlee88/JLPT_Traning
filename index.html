@@ -114,9 +114,14 @@
           <div id="card-face" class="card-face" role="button" tabindex="0">
             <p id="card-word" class="card-word" lang="ja"></p>
             <p id="card-tap" class="card-tap">눌러서 뒤집기</p>
+            <div id="card-hints" class="card-hints">
+              <button id="card-hint-reading" class="btn secondary" type="button">히라가나 힌트</button>
+              <button id="card-hint-meaning" class="btn secondary" type="button">한글 뜻 힌트</button>
+              <button id="card-say" class="btn secondary" type="button">🔊 발음 듣기</button>
+            </div>
+            <p id="card-reading" class="card-reading" lang="ja" hidden></p>
+            <p id="card-meaning" class="card-meaning" hidden></p>
             <div id="card-back" hidden>
-              <p id="card-reading" class="card-reading" lang="ja"></p>
-              <p id="card-meaning" class="card-meaning"></p>
               <p id="card-example" class="card-example" lang="ja"></p>
               <p id="card-example-ko" class="card-example-ko"></p>
             </div>
@@ -125,7 +130,6 @@
             <button id="card-again" class="btn secondary">몰랐다</button>
             <button id="card-good" class="btn">알았다</button>
           </div>
-          <button id="card-say" class="btn secondary" hidden>🔊 발음 듣기</button>
           <div id="card-done" hidden>
             <p id="card-summary" class="card-summary"></p>
           </div>

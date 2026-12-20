@@ -1236,7 +1236,13 @@ function showCard() {
   document.getElementById("card-tap").hidden = false;
   document.getElementById("card-back").hidden = true;
   document.getElementById("card-grade").hidden = true;
-  document.getElementById("card-say").hidden = true;
+  document.getElementById("card-reading").hidden = true;
+  document.getElementById("card-meaning").hidden = true;
+  document.getElementById("card-hints").hidden = false;
+  document.getElementById("card-hint-reading").disabled = false;
+  document.getElementById("card-hint-meaning").disabled = false;
+  document.getElementById("card-hint-reading").hidden = !(c.reading && c.reading !== c.word);
+  document.getElementById("card-say").hidden = !("speechSynthesis" in window);
 }
 
 function flipCard() {
@@ -1248,13 +1254,13 @@ function flipCard() {
   reading.textContent = c.reading && c.reading !== c.word ? c.reading : "";
   reading.hidden = !reading.textContent;
   document.getElementById("card-meaning").textContent = c.meaning || "";
+  document.getElementById("card-meaning").hidden = !c.meaning;
   document.getElementById("card-example").textContent = c.example.ja || "";
   document.getElementById("card-example-ko").textContent = c.example.ko || "";
   document.getElementById("card-tap").hidden = true;
   document.getElementById("card-back").hidden = false;
+  document.getElementById("card-hints").hidden = true;
   document.getElementById("card-grade").hidden = false;
-  document.getElementById("card-say").hidden = !("speechSynthesis" in window);
-  speak(c.reading || c.word, ANSWER_SPEECH_RATE);
 }
 
 // 알았다: one box up — except a card missed earlier this session, which only
@@ -1290,7 +1296,7 @@ function finishCards() {
   cards.current = null;
   document.getElementById("card-face").hidden = true;
   document.getElementById("card-grade").hidden = true;
-  document.getElementById("card-say").hidden = true;
+  document.getElementById("card-hints").hidden = true;
   document.getElementById("card-progress").textContent = "";
   document.getElementById("card-summary").textContent = `오늘 카드 끝! 알았다 ${cards.good} · 몰랐다 ${cards.again}`;
   document.getElementById("card-done").hidden = false;
@@ -1309,12 +1315,24 @@ function quitCards() {
 function setupCards() {
   document.getElementById("cards-start").addEventListener("click", startCards);
   const face = document.getElementById("card-face");
-  face.addEventListener("click", flipCard);
+  face.addEventListener("click", (e) => {
+    if (!e.target.closest("button")) flipCard();
+  });
   face.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       flipCard();
     }
+  });
+  document.getElementById("card-hint-reading").addEventListener("click", () => {
+    document.getElementById("card-reading").textContent = cards.current.reading;
+    document.getElementById("card-reading").hidden = false;
+    document.getElementById("card-hint-reading").disabled = true;
+  });
+  document.getElementById("card-hint-meaning").addEventListener("click", () => {
+    document.getElementById("card-meaning").textContent = cards.current.meaning;
+    document.getElementById("card-meaning").hidden = false;
+    document.getElementById("card-hint-meaning").disabled = true;
   });
   document.getElementById("card-good").addEventListener("click", () => gradeCard(true));
   document.getElementById("card-again").addEventListener("click", () => gradeCard(false));
