@@ -40,6 +40,8 @@ body {
 }
 .topbar h1 { margin: 0 0 4px; font-size: 1.3rem; }
 .dday { margin: 0; color: var(--accent); font-weight: 600; }
+/* No display rule: [hidden] does the hiding (the .quiz-replay trap). */
+.exam-reg { margin: 2px 0 0; color: var(--muted); font-size: 0.85rem; }
 /* Today's line, under the D-day. No display rule — [hidden] does the hiding
    before the plan starts and after the exam (the .quiz-replay trap). */
 .today-task {

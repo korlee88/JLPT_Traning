@@ -3226,10 +3226,11 @@ async function main() {
     // The week card is gone, so these read the topbar: the D-day line, and the
     // day's task (which is empty outside the plan period).
     const cases = [
-      { date: "2000-01-01", expect: (task, d) => task === plan.preStart && d.startsWith("시험까지") },
+      { date: "2000-01-01", expect: (task, d) => task === plan.preStart && d.startsWith("N4 시험까지") },
       { date: plan.weeks[0].start, expect: (task) => task.startsWith("10/13 (") },
-      { date: plan.examDate, expect: (task, d) => d.includes("시험일") },
-      { date: "2099-01-01", expect: (task, d) => d.includes("종료") && task === "" },
+      { date: plan.examDate, expect: (task, d) => d === "오늘이 N4 시험일입니다!" },
+      { date: "2026-12-20", expect: (task, d) => d.startsWith("N3 시험까지 D-196 (2027.07.04 예정)") },
+      { date: "2099-01-01", expect: (task, d) => d === "예정된 시험이 없습니다" && task === "" },
     ];
     for (const c of cases) {
       const page = await browser.newPage();
@@ -3240,6 +3241,30 @@ async function main() {
       const dday = await page.textContent("#dday");
       assert(c.expect(task, dday), `date ${c.date} -> today-task="${task}" dday="${dday}"`);
       await page.close();
+    }
+
+    // --- Exam roadmap: registration line (2026-12-20) ---
+    // Estimates are labelled as such; the line counts to the window's start,
+    // then to its close, then goes away until the next level's window.
+    for (const [date, want] of [
+      ["2026-12-20", (r) => r.startsWith("N3 접수 시작까지 D-102 · 4/1~4/19") && r.includes("예상")],
+      ["2027-04-10", (r) => r.startsWith("N3 접수 중 · 마감 D-9")],
+      ["2027-05-01", (r) => r === ""],
+      ["2027-08-01", (r) => r.startsWith("N2 접수 시작까지")],
+    ]) {
+      const page = await browser.newPage();
+      await withFixedDate(page, date);
+      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.waitForSelector("#dday");
+      const reg = (await page.isVisible("#exam-reg")) ? (await page.textContent("#exam-reg")).trim() : "";
+      assert(want(reg), `${date}: registration line reads right (got "${reg}")`);
+      await page.close();
+    }
+    {
+      const levels = JSON.parse(fs.readFileSync(path.join(ROOT, "data/levels.json"), "utf8"));
+      const ok = levels.every((l, i) => /^\d{4}-\d{2}-\d{2}$/.test(l.examDate) && new Date(`${l.examDate}T00:00:00`).getDay() === 0 &&
+        l.registration.start < l.registration.end && l.registration.end < l.examDate && (i === 0 || levels[i - 1].examDate < l.examDate));
+      assert(ok, "levels.json: exams fall on Sundays, in order, each after its registration window");
     }
 
     console.log("\nAll smoke checks passed.");
