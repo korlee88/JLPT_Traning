@@ -33,11 +33,12 @@
     <p id="today-task" class="today-task" hidden></p>
   </header>
 
-  <!-- Two tabs. 오늘 체크 and 전체 계획 were removed on 2026-10-17: four days of
+  <!-- 오늘 체크 and 전체 계획 were removed on 2026-10-17: four days of
        use and the owner called them "쓸대없는 모니터". What they were for — the
        day's task and the D-day — is in the topbar above, on every screen. -->
   <nav class="tabs">
     <button class="tab-btn active" data-tab="quiz">쪽지 공부</button>
+    <button class="tab-btn" data-tab="cards">암기 노트</button>
     <button class="tab-btn" data-tab="radical">한자 기초</button>
     <button class="tab-btn" data-tab="exam">모의고사</button>
   </nav>
@@ -47,13 +48,6 @@
       <div class="card">
         <h2>쪽지 공부</h2>
         <div id="quiz-start">
-          <!-- 암기 카드 (2026-12-20, "암기 앱으로 진화"): flip a word, grade yourself.
-               Its own spaced-repetition record, separate from the quiz schedule. -->
-          <section id="cards-box" class="cards-box">
-            <h3>🃏 암기 카드</h3>
-            <p id="cards-status" class="cards-status">단어를 보고 뜻과 읽기를 떠올린 뒤 뒤집어 확인하세요.</p>
-            <button id="cards-start" class="btn">카드 시작</button>
-          </section>
           <p>무작위로 출제됩니다. 과목을 누르면 몇 문제 풀지 고를 수 있습니다.</p>
           <!-- 문제 수 고르기 (2026-12-20): shown in place of the subject buttons
                once one is tapped. The highlighted count is the last one chosen
@@ -109,6 +103,25 @@
           <button id="quiz-next" class="btn" hidden>다음</button>
           <button id="quiz-quit" class="btn secondary quiz-quit">그만두기</button>
         </div>
+        <div id="quiz-result" hidden>
+          <p id="quiz-score"></p>
+          <button id="quiz-retry" class="btn">쪽지 공부 목록으로</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-cards" class="tab-panel">
+      <div class="card">
+        <h2>암기 노트</h2>
+        <div id="cards-home">
+          <!-- 암기 카드 (2026-12-20, "암기 앱으로 진화"): flip a word, grade yourself.
+               Its own spaced-repetition record, separate from the quiz schedule. -->
+          <section id="cards-box" class="cards-box">
+            <h3>오늘의 카드</h3>
+            <p id="cards-status" class="cards-status">단어를 보고 뜻과 읽기를 떠올린 뒤 뒤집어 확인하세요.</p>
+            <button id="cards-start" class="btn">카드 시작</button>
+          </section>
+        </div>
         <div id="card-play" hidden>
           <p id="card-progress" class="quiz-progress"></p>
           <div id="card-face" class="card-face" role="button" tabindex="0">
@@ -134,10 +147,6 @@
             <p id="card-summary" class="card-summary"></p>
           </div>
           <button id="card-quit" class="btn secondary card-quit">그만두기</button>
-        </div>
-        <div id="quiz-result" hidden>
-          <p id="quiz-score"></p>
-          <button id="quiz-retry" class="btn">쪽지 공부 목록으로</button>
         </div>
       </div>
     </section>

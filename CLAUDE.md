@@ -340,6 +340,10 @@ Invariants `listening.json` must keep (checked when the file is edited, and part
 - 쪽지시험 탭의 표시 이름은 쪽지 공부다. 퀴즈 유형과 저장 키는 유지한다.
 - 한자 기초의 105자는 부수별로 그대로 보여 준다. 각 줄에 훈독과 음독을 표시하고, 검색으로 한자·뜻·읽기·단어를 좁힐 수 있고, 부수 그룹을 접거나 펼칠 수 있다. 가리기에서는 읽기도 뜻과 함께 가린다. 검색은 저장된 학습 기록을 바꾸지 않는다.
 
+## 2026-12-21 암기 노트 독립 메뉴
+
+사용자는 암기 카드를 상단 메뉴의 별도 **암기 노트**로 원했다. 이전에는 쪽지 공부 안에 있어 찾기 어려웠다. `#cards-box`와 `#card-play`를 `#tab-cards`로 옮기고 `cards-home`을 카드 시작·종료 상태에 사용한다. `jlpt_cards_<level>` 키와 복습 간격은 그대로다. 카드 데이터는 암기 노트를 열 때 불러온다. 네 메뉴는 320px와 390px에서 한 줄이다.
+
 ## 한자 쓰기 연습 (the ✍️ button on the 한자 기초 tab)
 
 Asked for on 2026-10-23 ("한자를 내가 쓰는 그런것도 가능할까?"). **Say the honest thing first, and the screen does: JLPT is multiple choice, so handwriting is never tested.** This is here because writing a character is a different and stronger kind of recall than picking it off a list, and "반복해서 봐도 잘 안 외워진다" has come up twice. Don't let it drift into claiming exam value it doesn't have.
@@ -365,7 +369,7 @@ Asked for on 2026-10-23 ("한자를 내가 쓰는 그런것도 가능할까?"). 
 - **`data/strokes.json` is KanjiVG under CC BY-SA 3.0** (Ulrich Apel), extracted to stroke paths in order: 321 characters, 2,790 strokes, 240KB raw and ~96KB gzipped, fetched only when the practice opens. It sits at `data/` rather than `data/<level>/` because stroke order is a fact about the character, not about N4. The `license`/`source` header is **asserted by a test** — dropping it is the one way redistributing this becomes a problem. Attribution is also in `README.md`.
 - **Pointer events, not touch + mouse.** One code path for finger, stylus and trackpad, and `setPointerCapture` keeps a stroke alive when the finger slides off the pad mid-stroke. `.write-canvas` needs `touch-action: none` or the first finger stroke scrolls the page instead of drawing. The canvas is scaled by `devicePixelRatio` on every repaint, so lines stay crisp on a phone.
 - **The animation cleans up after itself, and the `.animating` class is the half that bit.** It writes inline `stroke-dasharray`/`stroke-dashoffset` on every path, holds a `setTimeout` chain, **and** puts `.animating` on the guide — where `.animating .write-stroke` is transparent. v3 left the class removal in the completion timeout, so advancing mid-playback kept it on and the 밑글씨 stayed **invisible for the whole copying pass**; you advance as soon as you have seen enough, so that was most of the time. `writeStopAnimation` now drops all three, and the test asserts the **computed stroke** after an interrupted playback rather than the `traced` flag — the flag was true the whole time it was broken.
-- **It lives on the 한자 기초 tab**, beside 뜻 가리고 외우기, and takes the tab over while running (`writeShowPanel` hides `#radical-intro` and `#radical-groups`; 그만두기 puts them back). It is the same 105 characters that tab already teaches, so the practice and the reference are one place. Three tabs is the most that fits one phone row — a test pins that — so this was never going to be a fourth. A test also asserts **no launcher is left on the 쪽지시험 tab**, since a moved button easily leaves a dead one behind.
+- **It lives on the 한자 기초 tab**, beside 뜻 가리고 외우기, and takes the tab over while running (`writeShowPanel` hides `#radical-intro` and `#radical-groups`; 그만두기 puts them back). It is the same 105 characters that tab already teaches, so the practice and the reference are one place. At the time this was written, the navigation had three tabs. The later 암기 노트 tab fits as a fourth with shorter labels. A test also asserts **no launcher is left on the 쪽지시험 tab**, since a moved button easily leaves a dead one behind.
 
 ## N4 모의고사 (the 모의고사 tab)
 
@@ -389,7 +393,7 @@ Added 2026-10-22 ("N4 시험페이지를 만들어서 이전 시험출제와 흡
   - **`々` is outside the app's RUBY range** (`[\u4E00-\u9FFF]`) and appears nowhere in the data, so `少々（しょうしょう）` would render unannotated and be read aloud wrong. Two new items used it and were rewritten (`少しお待ちください`, `たまに`). Don't reintroduce it without widening the regex everywhere it is used.
   - A passage annotates each kanji run **the first time it appears**, not on every repeat — that is how furigana is printed and what the shipped passages already did. A checker that demands every occurrence will fire on all of them.
 - **No Latin letters in a spoken line.** `Mサイズ`/`Lサイズ` is real Japanese and the real exam prints it, but a `ja-JP` utterance reads Latin unpredictably, so the one item that used it was rewritten (`大きいサイズ`). A test checks every spoken line.
-- **Three tabs is the most that fits one phone row** (342px of track at 390px, ~114px each, widest label 한자 기초 needs ~74px). `test/smoke.js` asserts the row renders on **one line**, so a fourth tab fails the test rather than silently wrapping to 3+1.
+- **Navigation update, 2026-12-21:** Four short tab labels fit one row at 320px and 390px. `test/smoke.js` checks the row remains on one line.
 
 ## Daily 기출 어휘 batches (ongoing)
 

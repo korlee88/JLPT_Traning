@@ -229,13 +229,10 @@ async function main() {
         assert(lang === "ja", `${sel} is marked lang="ja" so kanji use Japanese glyph shapes (got "${lang}")`);
       }
 
-      // Two tabs since 2026-10-17 (the plan reaches the screen as the topbar
-      // line), plus 모의고사 from 2026-10-22. Three is the most that fits one
-      // phone row at 390px, which is why the count is pinned and not just the
-      // names — a fourth would wrap and the row would be 3+1.
+      // The four top-level study areas stay on one row at phone width.
       const tabs = await page.$$eval(".tab-btn", (els) => els.map((e) => e.textContent));
       assert(
-        tabs.join(" | ") === "쪽지 공부 | 한자 기초 | 모의고사",
+        tabs.join(" | ") === "쪽지 공부 | 암기 노트 | 한자 기초 | 모의고사",
         `only the tabs that get used are there (got "${tabs.join(" | ")}")`
       );
       const rows = await page.evaluate(
@@ -3334,6 +3331,8 @@ async function main() {
       const page = await browser.newPage({ viewport: PHONE });
       await withFixedDate(page, day);
       await page.goto(URL, { waitUntil: "networkidle" });
+      await page.click('.tab-btn[data-tab="cards"]');
+      assert(!(await page.isVisible("#quiz-start")), "암기 노트 is a separate top-level tab");
       await page.waitForFunction(() => /새 카드/.test(document.getElementById("cards-status").textContent));
       const status = await page.textContent("#cards-status");
       assert(status.includes("새 카드 10장") && status.includes(`/${deck.size}장`), `card status counts the whole deck once per word (got "${status}")`);
@@ -3393,6 +3392,7 @@ async function main() {
       }, [dueWord, laterWord]);
       await withFixedDate(next, "2027-01-11");
       await next.goto(URL, { waitUntil: "networkidle" });
+      await next.click('.tab-btn[data-tab="cards"]');
       await next.waitForFunction(() => /복습/.test(document.getElementById("cards-status").textContent));
       const st2 = await next.textContent("#cards-status");
       assert(st2.includes("복습 1장") && st2.includes("새 카드 10장"), `next day: 1 due + a fresh ration of 10 (got "${st2}")`);

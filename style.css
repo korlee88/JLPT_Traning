@@ -204,12 +204,9 @@ main {
 
 .buildstamp { text-align: center; color: var(--muted); font-size: 0.72rem; padding: 16px 0 24px; }
 
-/* The tab row wraps rather than squeezing labels below readable size. Three
-   tabs fit one phone row at 390px (342px of track, ~114px each, and the widest
-   label 한자 기초 needs ~74px); the basis keeps a fourth from silently
-   shrinking them instead of wrapping. */
-.tabs { flex-wrap: wrap; }
-.tab-btn { flex: 1 1 calc(33.333% - 6px); }
+/* Four short labels fit one row on a phone. */
+.tabs { flex-wrap: nowrap; gap: 6px; }
+.tab-btn { flex: 1 1 0; min-width: 0; padding: 10px 2px; font-size: clamp(0.78rem, 3.2vw, 0.9rem); white-space: nowrap; }
 .radical-intro { color: var(--muted); font-size: 0.85rem; line-height: 1.6; margin: 0; }
 .radical-search-label { display: block; margin-top: 12px; font-size: 0.9rem; font-weight: 600; }
 .radical-search { width: 100%; margin: 6px 0; padding: 11px; border: 1px solid var(--border); border-radius: 9px; font: inherit; background: var(--card); color: var(--text); }
