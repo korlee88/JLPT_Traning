@@ -334,6 +334,12 @@ At a round of 5 the review cap takes 2 and 3 slots are fresh, which puts the eig
 
 Invariants `listening.json` must keep (checked when the file is edited, and partly by `test/smoke.js`, which asserts the rendered four are exactly one entry's `meaning` + `choices`): exactly 3 distractors per entry, the answer not among them, no duplicate distractors within an entry, no distractor equal to *another* entry's meaning (that would make two questions share a correct-looking option), and no duplicate `script`/`meaning` across entries — `script` is the wrong-answer queue's key.
 
+## 2026-12-21 카드 힌트와 한자 기초 탐색
+
+- 암기 카드 앞면의 히라가나, 한국어 뜻, 발음은 각각 독립된 힌트 버튼이다. 힌트는 채점 화면을 열지 않는다. 카드를 뒤집으면 예문과 채점 버튼이 나오고, 그때 자동 발음은 재생하지 않는다.
+- 쪽지시험 탭의 표시 이름은 쪽지 공부다. 퀴즈 유형과 저장 키는 유지한다.
+- 한자 기초의 105자는 부수별로 그대로 보여 준다. 각 줄에 훈독과 음독을 표시하고, 검색으로 한자·뜻·읽기·단어를 좁힐 수 있고, 부수 그룹을 접거나 펼칠 수 있다. 가리기에서는 읽기도 뜻과 함께 가린다. 검색은 저장된 학습 기록을 바꾸지 않는다.
+
 ## 한자 쓰기 연습 (the ✍️ button on the 한자 기초 tab)
 
 Asked for on 2026-10-23 ("한자를 내가 쓰는 그런것도 가능할까?"). **Say the honest thing first, and the screen does: JLPT is multiple choice, so handwriting is never tested.** This is here because writing a character is a different and stronger kind of recall than picking it off a list, and "반복해서 봐도 잘 안 외워진다" has come up twice. Don't let it drift into claiming exam value it doesn't have.

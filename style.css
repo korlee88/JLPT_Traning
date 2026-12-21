@@ -211,13 +211,18 @@ main {
 .tabs { flex-wrap: wrap; }
 .tab-btn { flex: 1 1 calc(33.333% - 6px); }
 .radical-intro { color: var(--muted); font-size: 0.85rem; line-height: 1.6; margin: 0; }
-.radical-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.radical-search-label { display: block; margin-top: 12px; font-size: 0.9rem; font-weight: 600; }
+.radical-search { width: 100%; margin: 6px 0; padding: 11px; border: 1px solid var(--border); border-radius: 9px; font: inherit; background: var(--card); color: var(--text); }
+.radical-count { margin: 2px 0 0; color: var(--muted); font-size: 0.85rem; }
+.radical-head { display: flex; align-items: baseline; gap: 10px; width: 100%; margin-bottom: 10px; border: 0; padding: 0; background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+#radical-groups .card.collapsed .kanji-list { display: none; }
+#radical-collapse { margin-top: 12px; }
 .radical-glyph { font-size: 2rem; font-weight: 700; line-height: 1; white-space: nowrap; }
 .radical-name { color: var(--muted); font-size: 0.85rem; }
 /* One row per character: a big tappable glyph, its 뜻, and what it is built
    from. The old chip row fitted more on screen and taught nothing. */
 .kanji-list { list-style: none; margin: 0; padding: 0; }
-.kanji-row { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.kanji-row:not([hidden]) { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .kanji-row:first-child { border-top: none; }
 .kanji-glyph {
   flex: 0 0 auto;
@@ -234,6 +239,7 @@ main {
 .kanji-row.open .kanji-glyph { border-color: var(--accent); color: var(--accent); }
 .kanji-body { flex: 1; min-width: 0; }
 .kanji-sense { margin: 0; font-weight: 600; }
+.kanji-readings { margin: 3px 0 0; font-size: 0.9rem; line-height: 1.4; }
 .kanji-note { margin: 4px 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.5; }
 /* The words a character appears in: one more tap, so the row stays short. */
 .kanji-words { margin: 6px 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.5; display: none; }
@@ -241,6 +247,7 @@ main {
 /* 가리기 mode. `visibility` rather than `display` so the row keeps its height
    and the list doesn't reflow every time a card is turned over. */
 #radical-groups.masked .kanji-row:not(.open) .kanji-sense,
+#radical-groups.masked .kanji-row:not(.open) .kanji-readings,
 #radical-groups.masked .kanji-row:not(.open) .kanji-note { visibility: hidden; }
 #radical-mask { margin-top: 12px; font-size: 0.9rem; padding: 8px 12px; }
 
