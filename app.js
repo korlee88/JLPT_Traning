@@ -36,17 +36,17 @@ function loadJson(path) {
 // one-line change, the way CURRENT_LEVEL is meant to work.
 const levelJson = (name) => loadJson(`data/${CURRENT_LEVEL}/${name}.json`);
 const QUIZ_TYPE_LABELS = {
-  hiragana: "히라가나 쪽지시험",
-  katakana: "가타카나 쪽지시험",
-  loanword: "외래어 쪽지시험",
+  hiragana: "히라가나 쪽지 공부",
+  katakana: "가타카나 쪽지 공부",
+  loanword: "외래어 쪽지 공부",
   // 문자·어휘 in the paper's もんだい order (2026-11-06): 1·2, 3, 4, 5.
-  kanji: "한자 읽기·표기 쪽지시험",
-  vocab: "문맥규정 쪽지시험",
-  synonym: "유의어 쪽지시험",
-  usage: "용법 쪽지시험",
-  grammar: "문법 쪽지시험",
-  reading: "독해 쪽지시험",
-  listening: "청해 쪽지시험",
+  kanji: "한자 읽기·표기 쪽지 공부",
+  vocab: "문맥규정 쪽지 공부",
+  synonym: "유의어 쪽지 공부",
+  usage: "용법 쪽지 공부",
+  grammar: "문법 쪽지 공부",
+  reading: "독해 쪽지 공부",
+  listening: "청해 쪽지 공부",
 };
 // The field that uniquely identifies an entry within each quiz type's data
 // file, used to track which specific items were answered wrong (see
@@ -85,11 +85,11 @@ const MASTERED_BOX = REVIEW_INTERVALS.length - 1;
 // 외웠네"). A kana question is a single glance — one character, four readings —
 // so fifteen take about as long as five of anything else, and the chart is a
 // closed set of 104 where more sightings per sitting is the point.
-// Choices shown per 쪽지시험 question. The 모의고사 is unaffected (4, like the paper).
+// Choices shown per 쪽지 공부 question. The 모의고사 is unaffected (4, like the paper).
 const CHOICE_COUNT = 2;
 const DEFAULT_ROUND_SIZE = 5;
 //
-// 문자·어휘 went to 10 on 2026-11-06 ("문제1~5의 형태 쪽지시험 10문제씩으로"),
+// 문자·어휘 went to 10 on 2026-11-06 ("문제1~5의 형태 쪽지 공부 10문제씩으로"),
 // alongside the two new もんだい4·5 quiz types.
 const QUIZ_ROUND_SIZE = { hiragana: 15, katakana: 15, kanji: 10, vocab: 10, synonym: 10, usage: 10 };
 
@@ -186,8 +186,14 @@ async function renderRadicalTab() {
     const card = document.createElement("div");
     card.className = "card";
 
-    const head = document.createElement("div");
+    const head = document.createElement("button");
+    head.type = "button";
     head.className = "radical-head";
+    head.setAttribute("aria-expanded", "true");
+    head.addEventListener("click", () => {
+      const collapsed = card.classList.toggle("collapsed");
+      head.setAttribute("aria-expanded", String(!collapsed));
+    });
     const glyph = document.createElement("span");
     glyph.className = "radical-glyph";
     glyph.lang = "ja";
@@ -221,6 +227,12 @@ async function renderRadicalTab() {
       const sense = document.createElement("p");
       sense.className = "kanji-sense";
       sense.textContent = entry.meaning || "";
+      const readings = document.createElement("p");
+      readings.className = "kanji-readings";
+      readings.lang = "ja";
+      const kun = (entry.kun || []).join(" · ");
+      const on = (entry.on || []).join(" · ");
+      readings.textContent = [kun && `훈독 ${kun}`, on && `음독 ${on}`].filter(Boolean).join(" / ");
       const note = document.createElement("p");
       note.className = "kanji-note";
       note.lang = "ja";
@@ -230,7 +242,7 @@ async function renderRadicalTab() {
       words.lang = "ja";
       const found = (xref.get(c) || []).map(labelFor);
       words.textContent = found.length ? found.join(", ") : "아직 이 글자가 쓰인 단어가 없습니다";
-      body.append(sense, note, words);
+      body.append(sense, readings, note, words);
 
       // One tap opens the whole row: the words it appears in, and — in 가리기
       // mode — the meaning and the note that are covered until then. Two
@@ -244,13 +256,44 @@ async function renderRadicalTab() {
     container.append(card);
   }
   _radicalTabRendered = true;
+  filterRadicalTab();
+}
+
+function filterRadicalTab() {
+  const query = document.getElementById("radical-search").value.trim().toLocaleLowerCase();
+  let shown = 0;
+  document.querySelectorAll("#radical-groups .card").forEach((group) => {
+    let groupShown = 0;
+    group.querySelectorAll(".kanji-row").forEach((row) => {
+      const match = !query || [row.dataset.char, row.textContent].some((text) => text.toLocaleLowerCase().includes(query));
+      row.hidden = !match;
+      if (match) groupShown++;
+    });
+    group.hidden = groupShown === 0;
+    if (query && groupShown) {
+      group.classList.remove("collapsed");
+      group.querySelector(".radical-head").setAttribute("aria-expanded", "true");
+    }
+    shown += groupShown;
+  });
+  document.getElementById("radical-count").textContent = query ? `${shown}자 찾음` : `전체 ${shown}자 · 부수별로 보기`;
 }
 
 // 가리기: hide every meaning and note, so the tab doubles as a flashcard deck —
 // glyph first, tap to check. Asked for on 2026-10-17 ("약간 시험처럼 해도 좋고").
-// No score and no schedule: the 쪽지시험 side already owns that, and a second
+// No score and no schedule: the 쪽지 공부 side already owns that, and a second
 // scoring system over the same characters would be two records of one thing.
 function setupRadicalMask() {
+  document.getElementById("radical-search").addEventListener("input", filterRadicalTab);
+  document.getElementById("radical-collapse").addEventListener("click", (event) => {
+    const groups = [...document.querySelectorAll("#radical-groups .card:not([hidden])")];
+    const collapse = groups.some((group) => !group.classList.contains("collapsed"));
+    groups.forEach((group) => {
+      group.classList.toggle("collapsed", collapse);
+      group.querySelector(".radical-head").setAttribute("aria-expanded", String(!collapse));
+    });
+    event.currentTarget.textContent = collapse ? "부수 모두 펼치기" : "부수 모두 접기";
+  });
   const btn = document.getElementById("radical-mask");
   const groups = document.getElementById("radical-groups");
   btn.addEventListener("click", () => {
@@ -378,7 +421,7 @@ function playCurrentScript(speed) {
   renderReplayButtons();
 }
 
-// 문제 수 고르기 (2026-12-20, "쪽지시험 과목을 고르면 몇개풀건지 고를수 있게해줘").
+// 문제 수 고르기 (2026-12-20, "쪽지 공부 과목을 고르면 몇개풀건지 고를수 있게해줘").
 // Tapping a subject no longer starts it: the subject buttons give way to a row
 // of counts, and the one highlighted is the count last chosen for that subject
 // — or its default (roundSizeFor) the first time — so a learner who always
@@ -613,10 +656,10 @@ function reviewLine(type, item) {
   }
 }
 
-// Quiz labels without the "쪽지시험" tail — derived rather than kept as a second
+// Quiz labels without the "쪽지 공부" tail — derived rather than kept as a second
 // table, which would be one more pair of things to hold in sync.
 function shortTypeLabel(type) {
-  return QUIZ_TYPE_LABELS[type].replace(" 쪽지시험", "");
+  return QUIZ_TYPE_LABELS[type].replace(" 쪽지 공부", "");
 }
 
 async function renderWrongNote() {
@@ -1236,7 +1279,13 @@ function showCard() {
   document.getElementById("card-tap").hidden = false;
   document.getElementById("card-back").hidden = true;
   document.getElementById("card-grade").hidden = true;
-  document.getElementById("card-say").hidden = true;
+  document.getElementById("card-reading").hidden = true;
+  document.getElementById("card-meaning").hidden = true;
+  document.getElementById("card-hints").hidden = false;
+  document.getElementById("card-hint-reading").disabled = false;
+  document.getElementById("card-hint-meaning").disabled = false;
+  document.getElementById("card-hint-reading").hidden = !(c.reading && c.reading !== c.word);
+  document.getElementById("card-say").hidden = !("speechSynthesis" in window);
 }
 
 function flipCard() {
@@ -1248,13 +1297,13 @@ function flipCard() {
   reading.textContent = c.reading && c.reading !== c.word ? c.reading : "";
   reading.hidden = !reading.textContent;
   document.getElementById("card-meaning").textContent = c.meaning || "";
+  document.getElementById("card-meaning").hidden = !c.meaning;
   document.getElementById("card-example").textContent = c.example.ja || "";
   document.getElementById("card-example-ko").textContent = c.example.ko || "";
   document.getElementById("card-tap").hidden = true;
   document.getElementById("card-back").hidden = false;
+  document.getElementById("card-hints").hidden = true;
   document.getElementById("card-grade").hidden = false;
-  document.getElementById("card-say").hidden = !("speechSynthesis" in window);
-  speak(c.reading || c.word, ANSWER_SPEECH_RATE);
 }
 
 // 알았다: one box up — except a card missed earlier this session, which only
@@ -1290,7 +1339,7 @@ function finishCards() {
   cards.current = null;
   document.getElementById("card-face").hidden = true;
   document.getElementById("card-grade").hidden = true;
-  document.getElementById("card-say").hidden = true;
+  document.getElementById("card-hints").hidden = true;
   document.getElementById("card-progress").textContent = "";
   document.getElementById("card-summary").textContent = `오늘 카드 끝! 알았다 ${cards.good} · 몰랐다 ${cards.again}`;
   document.getElementById("card-done").hidden = false;
@@ -1309,12 +1358,24 @@ function quitCards() {
 function setupCards() {
   document.getElementById("cards-start").addEventListener("click", startCards);
   const face = document.getElementById("card-face");
-  face.addEventListener("click", flipCard);
+  face.addEventListener("click", (e) => {
+    if (!e.target.closest("button")) flipCard();
+  });
   face.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       flipCard();
     }
+  });
+  document.getElementById("card-hint-reading").addEventListener("click", () => {
+    document.getElementById("card-reading").textContent = cards.current.reading;
+    document.getElementById("card-reading").hidden = false;
+    document.getElementById("card-hint-reading").disabled = true;
+  });
+  document.getElementById("card-hint-meaning").addEventListener("click", () => {
+    document.getElementById("card-meaning").textContent = cards.current.meaning;
+    document.getElementById("card-meaning").hidden = false;
+    document.getElementById("card-hint-meaning").disabled = true;
   });
   document.getElementById("card-good").addEventListener("click", () => gradeCard(true));
   document.getElementById("card-again").addEventListener("click", () => gradeCard(false));
@@ -1848,7 +1909,7 @@ function renderQuestion() {
     speak(item.script);
   }
 
-  // 쪽지시험 offers two choices (2026-11-11, "모든 문제에 선택이 2개만"). The
+  // 쪽지 공부 offers two choices (2026-11-11, "모든 문제에 선택이 2개만"). The
   // data and the generators still produce four — the 모의고사 uses all four, as
   // the real paper does — so this is a render-time cut: the answer plus one
   // wrong choice drawn at random from the rest.
@@ -1994,7 +2055,7 @@ function questionTranslation(type, item) {
       return item.answerKo ? `${item.meaning}\n(정답 문장) ${item.answerKo}` : item.meaning;
     case "usage":
       // 용법's prompt is a single word, so what gets translated is the one
-      // sentence that uses it rightly (2026-11-08, "용법 쪽지시험에도 정답 문장
+      // sentence that uses it rightly (2026-11-08, "용법 쪽지 공부에도 정답 문장
       // 번역 밑에 보여줘").
       return item.ko ? `(정답 문장) ${item.ko}` : null;
     default:
@@ -2101,7 +2162,7 @@ function nextQuestion() {
 // same tab. What it reuses is the 한자 review queue as a SOURCE — a character
 // sitting in a word that is due today comes first. Nothing is written back.
 // Five characters, each written twice after watching the order — the owner
-// asked for "5개정도만" (2026-10-26), the same number the 쪽지시험 rounds settled
+// asked for "5개정도만" (2026-10-26), the same number the 쪽지 공부 rounds settled
 // on for the same reason: it is what actually gets done daily beside the day's
 // main block.
 const WRITE_ROUND = 5;
@@ -2429,15 +2490,15 @@ function setupWriting() {
 // order with the official counts, the official 115 minutes split 25/55/35, and
 // the official 180-point scale — 언어지식·독해 out of 120, 청해 out of 60, pass
 // at 90 with a 19-point floor per scored block. Asked for on 2026-10-22
-// ("기출고사형식으로"), where the format *is* the point: the 쪽지시험 side
+// ("기출고사형식으로"), where the format *is* the point: the 쪽지 공부 side
 // already drills the content, and what it cannot teach is what 85 questions in
 // a row under a clock feel like.
 //
-// **No feedback until you submit.** That is the whole difference from 쪽지시험 —
+// **No feedback until you submit.** That is the whole difference from 쪽지 공부 —
 // a quiz that tells you the answer after every question is a different exercise.
 // The notes all appear together in the review afterwards.
 //
-// Five もんだい draw from the files the 쪽지시험 already uses, so they vary every
+// Five もんだい draw from the files the 쪽지 공부 already uses, so they vary every
 // sitting and feed the same review schedule. The other nine are formats no quiz
 // type expresses (문맥규정, 유의표현, 용법, 문장 조립, 글의 문법, 중문, 정보검색,
 // and the three 청해 shapes), and they live in data/<level>/exam.json.
@@ -2712,7 +2773,7 @@ async function buildExamSection(sectionId) {
 
 // A 청해 section is unanswerable if the browser has no Japanese voice, so the
 // scripts are revealed as text instead of leaving the whole paper blank. The
-// 청해 쪽지시험 degrades the same way; here it is the difference between a
+// 청해 쪽지 공부 degrades the same way; here it is the difference between a
 // section you can sit and one you cannot.
 function examSpeechAvailable() {
   return "speechSynthesis" in window;
@@ -2933,7 +2994,7 @@ function submitExam() {
     const right = exam.answers[i] === q.answer;
     if (right) correct += 1;
     // The five もんだい drawn from the quiz files feed the same Leitner schedule
-    // the 쪽지시험 does — a word you missed under exam conditions is exactly a
+    // the 쪽지 공부 does — a word you missed under exam conditions is exactly a
     // word to see again tomorrow. The exam-only formats have no key and are
     // skipped, which is why reviewKey is set rather than inferred.
     if (q.reviewType && q.reviewKey) recordAnswerOutcome(q.reviewType, q.reviewKey, right);

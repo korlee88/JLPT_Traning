@@ -18,6 +18,7 @@ const CLOUD_CHROMIUM = "/opt/pw-browsers/chromium"; // stable path in Claude Cod
 function launchOpts() {
   const opts = { args: ["--no-sandbox"] };
   if (fs.existsSync(CLOUD_CHROMIUM)) opts.executablePath = CLOUD_CHROMIUM;
+  else if (fs.existsSync("/usr/bin/chromium")) opts.executablePath = "/usr/bin/chromium";
   return opts;
 }
 
@@ -234,21 +235,21 @@ async function main() {
       // names — a fourth would wrap and the row would be 3+1.
       const tabs = await page.$$eval(".tab-btn", (els) => els.map((e) => e.textContent));
       assert(
-        tabs.join(" | ") === "쪽지시험 | 한자 기초 | 모의고사",
+        tabs.join(" | ") === "쪽지 공부 | 한자 기초 | 모의고사",
         `only the tabs that get used are there (got "${tabs.join(" | ")}")`
       );
       const rows = await page.evaluate(
         () => new Set([...document.querySelectorAll(".tab-btn")].map((b) => b.getBoundingClientRect().top)).size
       );
       assert(rows === 1, `the tab row still fits one line on a phone (${rows} rows)`);
-      assert(await page.isVisible("#quiz-start"), "쪽지시험 is the tab that opens");
+      assert(await page.isVisible("#quiz-start"), "쪽지 공부 is the tab that opens");
       const topLine = (await page.textContent("#today-task")).trim();
       assert(topLine.length > 0, "the topbar still says what to do today");
 
       // Runs one full 10-question round for `startButtonId`, calling `onFirstQuestion`
       // (if given) after the first question renders but before answering it, and
       // `onFirstAnswer` right after that first answer is submitted. Ends back at the
-      // quiz list screen via "쪽지시험 목록으로", and checks that button now shows
+      // quiz list screen via "쪽지 공부 목록으로", and checks that button now shows
       // today's completion badge.
       // Questions expected per round, mirroring QUIZ_ROUND_SIZE/DEFAULT_ROUND_SIZE
       // in app.js. A round is also capped at the data file's size, which is what
@@ -696,6 +697,23 @@ async function main() {
         !badRow,
         `every character shows its 뜻 and composition note from the data (first mismatch: ${JSON.stringify(badRow)})`
       );
+      const readingsMatch = await page.$$eval(".kanji-row", (rows) => rows.every((row) => {
+        const text = row.querySelector(".kanji-readings").textContent;
+        return text.includes("훈독") || text.includes("음독");
+      }));
+      assert(readingsMatch, "한자 기초 shows the on or kun reading for every character");
+
+      // Search narrows the long reference list without dropping any source data.
+      await page.fill("#radical-search", "海");
+      assert((await page.locator("#radical-groups .kanji-row:visible").count()) >= 1, "한자 검색 shows matching rows");
+      const visibleChars = await page.locator("#radical-groups .kanji-row:visible").count();
+      assert(visibleChars < expectedChars, "한자 검색 filters unrelated rows");
+      await page.fill("#radical-search", "");
+      assert((await page.locator("#radical-groups .kanji-row:visible").count()) === expectedChars, "clearing 한자 검색 restores all characters");
+      await page.click("#radical-collapse");
+      assert((await page.locator("#radical-groups .kanji-row:visible").count()) === 0, "부수 모두 접기 hides the long list");
+      await page.click("#radical-collapse");
+      assert((await page.locator("#radical-groups .kanji-row:visible").count()) === expectedChars, "부수 모두 펼치기 restores the list");
 
       // Tapping a character opens the words it appears in.
       const probe = glyphs.includes("港") ? "港" : glyphs[0];
@@ -1626,11 +1644,11 @@ async function main() {
     {
       const page = await browser.newPage({ viewport: PHONE });
       await page.goto(URL, { waitUntil: "networkidle" });
-      // It is not on the 쪽지시험 tab any more, and a leftover launcher there
+      // It is not on the 쪽지 공부 tab any more, and a leftover launcher there
       // would be a dead button nobody notices.
       assert(
         (await page.$("#tab-quiz #start-writing")) === null,
-        "the launcher is gone from the 쪽지시험 tab"
+        "the launcher is gone from the 쪽지 공부 tab"
       );
       await page.click('.tab-btn[data-tab="radical"]');
       await page.click("#start-writing");
@@ -2178,7 +2196,7 @@ async function main() {
     }
 
     // --- Nothing is marked until the paper is submitted ---
-    // That is the whole difference from 쪽지시험. A picked choice is styled
+    // That is the whole difference from 쪽지 공부. A picked choice is styled
     // "picked", never "correct"/"wrong", and no note is on screen.
     {
       const page = await browser.newPage({ viewport: PHONE });
@@ -3000,7 +3018,7 @@ async function main() {
         "and it is the word that was missed in the drill"
       );
 
-      // The badge is "today's 쪽지시험": a drill of items you already missed must
+      // The badge is "today's 쪽지 공부": a drill of items you already missed must
       // not overwrite a full round's score.
       const badge = await page.evaluate(
         () => JSON.parse(localStorage.getItem("jlpt_quiz_results_n4"))[todayStr()].vocab
