@@ -151,11 +151,11 @@ function setupTabs() {
       // fetches would delay the 오늘 체크 screen for a list nobody is looking at.
       if (btn.dataset.tab === "quiz") {
         renderWrongNote();
-        renderCardStatus();
       }
       // Repainted on open for the same reason as the 복습 노트: the stored
       // section results move, and the exam.json fetch has no business delaying
       // the first screen.
+      if (btn.dataset.tab === "cards") renderCardStatus();
       if (btn.dataset.tab === "exam" && !document.getElementById("exam-start").hidden) renderExamStart();
     });
   });
@@ -488,7 +488,6 @@ function quitQuiz() {
   document.getElementById("quiz-start").hidden = false;
   renderQuizStartStatus();
   renderWrongNote();
-  renderCardStatus();
 }
 
 function setupQuiz() {
@@ -505,7 +504,6 @@ function setupQuiz() {
     document.getElementById("quiz-start").hidden = false;
     renderQuizStartStatus();
     renderWrongNote();
-    renderCardStatus();
   });
   renderQuizStartStatus();
 }
@@ -1263,8 +1261,7 @@ async function startCards() {
   cards.good = 0;
   cards.again = 0;
   if (!cards.queue.length) return renderCardStatus();
-  document.getElementById("quiz-start").hidden = true;
-  document.getElementById("quiz-result").hidden = true;
+  document.getElementById("cards-home").hidden = true;
   document.getElementById("card-play").hidden = false;
   document.getElementById("card-done").hidden = true;
   showCard();
@@ -1351,7 +1348,7 @@ function quitCards() {
   cards.current = null;
   document.getElementById("card-play").hidden = true;
   document.getElementById("card-quit").textContent = "그만두기";
-  document.getElementById("quiz-start").hidden = false;
+  document.getElementById("cards-home").hidden = false;
   renderCardStatus();
 }
 
@@ -3127,9 +3124,6 @@ async function init() {
   setupCards();
   const [plan, levels] = await Promise.all([levelJson("plan"), loadJson("data/levels.json")]);
   renderTopbar(plan, levels);
-  // After the topbar: the deck needs kanji.json + vocab.json, which must not
-  // hold up the first line on screen.
-  renderCardStatus();
 }
 
 init();
