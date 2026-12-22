@@ -235,7 +235,7 @@ async function main() {
       // Six tabs since 2026-12-22, laid out as two rows of three.
       const tabs = await page.$$eval(".tab-btn", (els) => els.map((e) => e.textContent));
       assert(
-        tabs.join(" | ") === "홈 | 쪽지 공부 | 암기 노트 | 한자 기초 | 모의고사 | 일정",
+        tabs.join(" | ") === "암기 노트 | 홈 | 쪽지 공부 | 한자 기초 | 모의고사 | 일정",
         `only the tabs that get used are there (got "${tabs.join(" | ")}")`
       );
       const rows = await page.evaluate(
