@@ -138,7 +138,7 @@ function shuffle(arr) {
 }
 
 // ---------- Tabs ----------
-const TABS = ["home", "quiz", "cards", "radical", "exam", "schedule"];
+const TABS = ["cards", "home", "quiz", "radical", "exam", "schedule"];
 
 // One place that opens a tab, used by the tab row, the home page's shortcut
 // buttons and the URL hash (#quiz, #schedule …), so a bookmark — and the
