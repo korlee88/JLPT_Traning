@@ -193,6 +193,7 @@ async function renderRadicalTab() {
     head.addEventListener("click", () => {
       const collapsed = card.classList.toggle("collapsed");
       head.setAttribute("aria-expanded", String(!collapsed));
+      syncRadicalCollapseLabel();
     });
     const glyph = document.createElement("span");
     glyph.className = "radical-glyph";
@@ -259,6 +260,14 @@ async function renderRadicalTab() {
   filterRadicalTab();
 }
 
+// The button names what it will do next, so it follows the groups' state —
+// a search auto-expands matching groups, and a single head tap changes it too.
+function syncRadicalCollapseLabel() {
+  const groups = [...document.querySelectorAll("#radical-groups .card:not([hidden])")];
+  const anyOpen = groups.some((group) => !group.classList.contains("collapsed"));
+  document.getElementById("radical-collapse").textContent = anyOpen ? "부수 모두 접기" : "부수 모두 펼치기";
+}
+
 function filterRadicalTab() {
   const query = document.getElementById("radical-search").value.trim().toLocaleLowerCase();
   let shown = 0;
@@ -276,6 +285,7 @@ function filterRadicalTab() {
     }
     shown += groupShown;
   });
+  syncRadicalCollapseLabel();
   document.getElementById("radical-count").textContent = query ? `${shown}자 찾음` : `전체 ${shown}자 · 부수별로 보기`;
 }
 
@@ -292,7 +302,7 @@ function setupRadicalMask() {
       group.classList.toggle("collapsed", collapse);
       group.querySelector(".radical-head").setAttribute("aria-expanded", String(!collapse));
     });
-    event.currentTarget.textContent = collapse ? "부수 모두 펼치기" : "부수 모두 접기";
+    syncRadicalCollapseLabel();
   });
   const btn = document.getElementById("radical-mask");
   const groups = document.getElementById("radical-groups");
@@ -468,14 +478,12 @@ function showCountPicker(type) {
     box.appendChild(btn);
   }
   document.getElementById("quiz-buttons").hidden = true;
-  document.getElementById("cards-box").hidden = true;
   document.getElementById("quiz-count").hidden = false;
 }
 
 function hideCountPicker() {
   document.getElementById("quiz-count").hidden = true;
   document.getElementById("quiz-buttons").hidden = false;
-  document.getElementById("cards-box").hidden = false;
 }
 
 // 그만두기 mid-round (same message). Answers already given stay recorded — each
@@ -1359,6 +1367,9 @@ function setupCards() {
     if (!e.target.closest("button")) flipCard();
   });
   face.addEventListener("keydown", (e) => {
+    // Enter/Space on a hint button inside the face activates that button; it
+    // must not also turn the card over.
+    if (e.target.closest("button")) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       flipCard();
