@@ -711,6 +711,14 @@ async function main() {
       assert((await page.locator("#radical-groups .kanji-row:visible").count()) === 0, "부수 모두 접기 hides the long list");
       await page.click("#radical-collapse");
       assert((await page.locator("#radical-groups .kanji-row:visible").count()) === expectedChars, "부수 모두 펼치기 restores the list");
+      await page.click("#radical-collapse");
+      assert((await page.textContent("#radical-collapse")).trim() === "부수 모두 펼치기", "collapsed: the button offers to expand");
+      await page.fill("#radical-search", "海");
+      assert((await page.textContent("#radical-collapse")).trim() === "부수 모두 접기", "a search that opens groups also flips the collapse label");
+      await page.fill("#radical-search", "");
+      await page.click("#radical-collapse"); // collapse all
+      await page.click("#radical-collapse"); // expand all again for the checks below
+      assert((await page.locator("#radical-groups .kanji-row:visible").count()) === expectedChars, "every group open again");
 
       // Tapping a character opens the words it appears in.
       const probe = glyphs.includes("港") ? "港" : glyphs[0];
@@ -3331,8 +3339,12 @@ async function main() {
       const page = await browser.newPage({ viewport: PHONE });
       await withFixedDate(page, day);
       await page.goto(URL, { waitUntil: "networkidle" });
+      // Leaving a count picker open on 쪽지 공부 must not blank the 암기 노트 tab
+      // (the picker used to hide #cards-box from when both lived on one tab).
+      await page.click('.quiz-type-btn[data-type="kanji"]');
       await page.click('.tab-btn[data-tab="cards"]');
       assert(!(await page.isVisible("#quiz-start")), "암기 노트 is a separate top-level tab");
+      assert(await page.isVisible("#cards-start"), "an open count picker on 쪽지 공부 leaves the 암기 노트 start button on screen");
       await page.waitForFunction(() => /새 카드/.test(document.getElementById("cards-status").textContent));
       const status = await page.textContent("#cards-status");
       assert(status.includes("새 카드 10장") && status.includes(`/${deck.size}장`), `card status counts the whole deck once per word (got "${status}")`);
@@ -3343,6 +3355,11 @@ async function main() {
       const front = (await page.textContent("#card-word")).trim();
       assert(deck.has(front), `the card front is a deck word (got "${front}")`);
       assert(!(await page.isVisible("#card-back")) && !(await page.isVisible("#card-grade")), "before flipping, no answer and no grade buttons");
+      // Enter on a focused hint button reveals the hint; it must not flip the card.
+      await page.focus("#card-hint-meaning");
+      await page.keyboard.press("Enter");
+      assert(await page.isVisible("#card-meaning"), "Enter on the 뜻 hint reveals the meaning");
+      assert(!(await page.isVisible("#card-grade")), "Enter on a hint button does not turn the card over");
       await page.click("#card-face");
       const entry = deck.get(front);
       assert((await page.textContent("#card-meaning")).trim() === entry.meaning, `the back shows ${front}'s meaning`);
