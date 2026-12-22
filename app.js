@@ -138,26 +138,32 @@ function shuffle(arr) {
 }
 
 // ---------- Tabs ----------
+const TABS = ["home", "quiz", "cards", "radical", "exam", "schedule"];
+
+// One place that opens a tab, used by the tab row, the home page's shortcut
+// buttons and the URL hash (#quiz, #schedule …), so a bookmark — and the
+// tests, which open #quiz — land on a given tab.
+function showTab(name) {
+  if (!TABS.includes(name)) name = "home";
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${name}`));
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
+  if (name === "home") renderHome();
+  if (name === "schedule") renderSchedule();
+  if (name === "radical") renderRadicalTab();
+  // Not guarded like renderRadicalTab: the counts move with every round, so
+  // this repaints each time the tab is opened, never at startup.
+  if (name === "quiz") renderWrongNote();
+  // Repainted on open for the same reason as the 복습 노트: the stored
+  // section results move, and the exam.json fetch has no business delaying
+  // the first screen.
+  if (name === "cards") renderCardStatus();
+  if (name === "exam" && !document.getElementById("exam-start").hidden) renderExamStart();
+}
+
 function setupTabs() {
   document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
-      if (btn.dataset.tab === "radical") renderRadicalTab();
-      // Not guarded like renderRadicalTab: the counts move with every round, so
-      // this repaints each time the tab is opened. Still not at startup — its
-      // fetches would delay the 오늘 체크 screen for a list nobody is looking at.
-      if (btn.dataset.tab === "quiz") {
-        renderWrongNote();
-      }
-      // Repainted on open for the same reason as the 복습 노트: the stored
-      // section results move, and the exam.json fetch has no business delaying
-      // the first screen.
-      if (btn.dataset.tab === "cards") renderCardStatus();
-      if (btn.dataset.tab === "exam" && !document.getElementById("exam-start").hidden) renderExamStart();
-    });
+    btn.addEventListener("click", () => showTab(btn.dataset.tab));
   });
 }
 
@@ -2557,14 +2563,90 @@ const EXAM_SPEC = [
 // presentation choice, and it decides the 과락 — which is why it is modelled
 // rather than just totalling 85 questions.
 const EXAM_SCALE = [
-  { id: "goi", label: "언어지식·독해", max: 120, sections: ["moji", "bunpou"] },
-  { id: "choukai", label: "청해", max: 60, sections: ["choukai"] },
+  { id: "goi", label: "언어지식·독해", max: 120, parts: [{ section: "moji" }, { section: "bunpou" }] },
+  { id: "choukai", label: "청해", max: 60, parts: [{ section: "choukai" }] },
 ];
 const EXAM_PASS_TOTAL = 90;
 const EXAM_PASS_BLOCK = 19;
 
+// N3 (2026-12-22, "창작 회차로 진행해줘"). The official N3 structure: 35/39/28
+// questions in 30/70/40 minutes. Its scale splits differently from N4's —
+// 언어지식(문자·어휘·문법), 독해 and 청해 are three blocks of 60 each, pass 95
+// with 19 per block — so the 문법·독해 paper feeds two blocks, which is why a
+// block is a list of (section, もんだい) parts rather than whole sections.
+// The rounds are authored, fixed papers (data/n3/mock/<n>.json), not drawn
+// from quiz files: there is no N3 quiz data yet, and a round you can retake
+// and compare is what "회차" means. All items are original.
+const EXAM_SPEC_N3 = [
+  {
+    id: "moji",
+    label: "언어지식 (문자·어휘)",
+    minutes: 30,
+    mondai: [
+      { n: 1, ja: "漢字読み", ko: "한자 읽기", count: 8, instruction: "＿＿の言葉の読み方として最もよいものを選びなさい。" },
+      { n: 2, ja: "表記", ko: "표기", count: 6, instruction: "＿＿の言葉を漢字で書くとき、最もよいものを選びなさい。" },
+      { n: 3, ja: "文脈規定", ko: "문맥 규정", count: 11, instruction: "（　）に入れるのに最もよいものを選びなさい。" },
+      { n: 4, ja: "言い換え類義", ko: "유의 표현", count: 5, instruction: "＿＿に意味が最も近いものを選びなさい。" },
+      { n: 5, ja: "用法", ko: "용법", count: 5, instruction: "次の言葉の使い方として最もよいものを選びなさい。" },
+    ],
+  },
+  {
+    id: "bunpou",
+    label: "언어지식 (문법)·독해",
+    minutes: 70,
+    mondai: [
+      { n: 1, ja: "文の文法1", ko: "문법 형식 판단", count: 13, instruction: "（　）に入れるのに最もよいものを選びなさい。" },
+      { n: 2, ja: "文の文法2", ko: "문장 만들기", count: 5, instruction: "★に入る最もよいものを選びなさい。" },
+      { n: 3, ja: "文章の文法", ko: "글의 문법", count: 5, instruction: "文章を読んで、（　）に入る最もよいものを選びなさい。" },
+      { n: 4, ja: "内容理解（短文）", ko: "내용 이해 (단문)", count: 4, instruction: "次の文章を読んで、質問に答えなさい。" },
+      { n: 5, ja: "内容理解（中文）", ko: "내용 이해 (중문)", count: 6, instruction: "次の文章を読んで、質問に答えなさい。" },
+      { n: 6, ja: "内容理解（長文）", ko: "내용 이해 (장문)", count: 4, instruction: "次の文章を読んで、質問に答えなさい。" },
+      { n: 7, ja: "情報検索", ko: "정보 검색", count: 2, instruction: "右のページを見て、下の質問に答えなさい。" },
+    ],
+  },
+  {
+    id: "choukai",
+    label: "청해",
+    minutes: 40,
+    mondai: [
+      { n: 1, ja: "課題理解", ko: "과제 이해", count: 6, instruction: "話を聞いて、正しい答えを選んでください。" },
+      { n: 2, ja: "ポイント理解", ko: "포인트 이해", count: 6, instruction: "質問を見てから話を聞いて、正しい答えを選んでください。" },
+      { n: 3, ja: "概要理解", ko: "개요 이해", count: 3, instruction: "質問と選択肢は音声だけです。話を聞いて答えを選んでください。" },
+      { n: 4, ja: "発話表現", ko: "발화 표현", count: 4, instruction: "この人は何と言いますか。選択肢は音声だけです。" },
+      { n: 5, ja: "即時応答", ko: "즉시 응답", count: 9, instruction: "文を聞いて、最もよい返事を選んでください。選択肢は音声だけです。" },
+    ],
+  },
+];
+const EXAM_SCALE_N3 = [
+  { id: "gengo", label: "언어지식(문자·어휘·문법)", max: 60, parts: [{ section: "moji" }, { section: "bunpou", mondai: [1, 2, 3] }] },
+  { id: "dokkai", label: "독해", max: 60, parts: [{ section: "bunpou", mondai: [4, 5, 6, 7] }] },
+  { id: "choukai", label: "청해", max: 60, parts: [{ section: "choukai" }] },
+];
+const N3_ROUNDS = [1];
+
+// An exam set is one thing the 모의고사 tab can sit: N4 (drawn fresh from the
+// quiz files every time) or one fixed N3 round. Each keeps its own results.
+const EXAM_SETS = [
+  {
+    id: "n4", title: "N4 모의고사", chip: "N4", spec: EXAM_SPEC, scale: EXAM_SCALE,
+    passTotal: EXAM_PASS_TOTAL, passBlock: EXAM_PASS_BLOCK, storeKey: EXAM_KEY, file: null,
+    intro: "실제 JLPT N4와 같은 구성·문항수·시간입니다. 한자 읽기·표기·문법·독해 문항은 쪽지 공부 데이터에서 매번 새로 뽑힙니다.",
+  },
+  ...N3_ROUNDS.map((r) => ({
+    id: `n3-${r}`, title: `N3 모의고사 제${r}회`, chip: `N3 제${r}회`, spec: EXAM_SPEC_N3, scale: EXAM_SCALE_N3,
+    passTotal: 95, passBlock: 19, storeKey: `jlpt_exam_n3_r${r}`, file: `data/n3/mock/${r}.json`,
+    intro: "실제 JLPT N3와 같은 구성·문항수·시간의 창작 문항입니다. 실제 시험처럼 후리가나가 없습니다. 회차가 고정이라 다시 풀어 점수를 비교할 수 있습니다.",
+  })),
+];
+const EXAM_SET_KEY = "jlpt_exam_set";
+function currentExamSet() {
+  let id = null;
+  try { id = localStorage.getItem(EXAM_SET_KEY); } catch { /* blocked storage */ }
+  return EXAM_SETS.find((s) => s.id === id) || EXAM_SETS[0];
+}
+
 const exam = {
-  section: null, questions: [], index: 0, answers: [],
+  set: null, section: null, questions: [], index: 0, answers: [],
   deadline: 0, timer: null, played: [], reviewing: false,
 };
 
@@ -2764,8 +2846,9 @@ function examListening(pool, n) {
   );
 }
 
-async function buildExamSection(sectionId) {
-  const spec = EXAM_SPEC.find((s) => s.id === sectionId);
+async function buildExamSection(sectionId, set = EXAM_SETS[0]) {
+  if (set.file) return buildFixedSection(sectionId, set);
+  const spec = set.spec.find((s) => s.id === sectionId);
   const data = await buildExamData();
   const questions = [];
   const used = new Set(); // review keys already asked on this paper
@@ -2779,6 +2862,83 @@ async function buildExamSection(sectionId) {
   return { spec, questions };
 }
 
+// A fixed round: the file holds each もんだい's items in paper order. Choices
+// are still shuffled per sitting (answers are authored first), and the order
+// of the もんだい and their items never changes, so a retake is the same paper.
+async function buildFixedSection(sectionId, set) {
+  const spec = set.spec.find((s) => s.id === sectionId);
+  const data = await loadJson(set.file);
+  const questions = [];
+  for (const m of spec.mondai) {
+    const items = (data[sectionId] && data[sectionId][String(m.n)]) || [];
+    items.flatMap(fixedQuestions).forEach((q) => questions.push({ ...q, mondai: m }));
+  }
+  return { spec, questions };
+}
+
+// Spoken choices are numbered in the audio and only the number is on the
+// answer sheet — the real N3 概要理解·発話表現·即時応答 print nothing else.
+function spokenChoices(choices) {
+  return choices.map((c, i) => `${i + 1}、${c}。`).join(" ");
+}
+
+function fixedQuestions(item) {
+  if (item.ordered) {
+    const slots = item.ordered.map((_, i) => (i === item.star ? "　★　" : "　＿＿　"));
+    return [examQuestion({
+      prompt: `${item.prefix}${slots.join("")}${item.suffix}`,
+      choices: shuffle([...item.ordered]), answer: item.ordered[item.star], note: item.note,
+    })];
+  }
+  if (item.questions) {
+    return item.questions.map((q) => examQuestion({
+      context: { title: item.title || null, body: item.body, pre: !!item.pre },
+      prompt: q.prompt, choices: shuffle([...q.choices]), answer: q.answer,
+      note: item.translation ? `${q.note}\n\n번역: ${item.translation}` : q.note,
+      stacked: true,
+    }));
+  }
+  if (item.lines) {
+    const choices = shuffle([...item.choices]);
+    const talk = item.lines.map(([, text]) => text).join(" ");
+    const transcript = item.lines.map(([who, text]) => `${who}: ${text}`).join("\n");
+    if (item.audioChoices) {
+      return [examQuestion({
+        prompt: null, choices, answer: item.answer, audioChoices: true, audioOnly: true,
+        speech: `${item.intro ? item.intro + " " : ""}${talk} ${item.question} ${spokenChoices(choices)}`,
+        transcript: `${item.intro ? item.intro + "\n" : ""}${transcript}\n\n${item.question}\n${spokenChoices(choices)}`,
+        note: item.note,
+      })];
+    }
+    return [examQuestion({
+      prompt: item.question, choices, answer: item.answer, stacked: true,
+      speech: `${item.intro ? item.intro + " " : ""}${talk} ${item.question}`,
+      transcript: `${item.intro ? item.intro + "\n" : ""}${transcript}`,
+      note: item.note, audioOnly: true,
+    })];
+  }
+  if (item.situation) {
+    const choices = shuffle([...item.choices]);
+    return [examQuestion({
+      prompt: item.situation, choices, answer: item.answer, audioChoices: true,
+      speech: `${item.situation} ${spokenChoices(choices)}`,
+      transcript: `${item.situation}\n${spokenChoices(choices)}`, note: item.note,
+    })];
+  }
+  if (item.line) {
+    const choices = shuffle([...item.choices]);
+    return [examQuestion({
+      prompt: null, choices, answer: item.answer, audioChoices: true, audioOnly: true,
+      speech: `${item.line} ${spokenChoices(choices)}`,
+      transcript: `${item.line}\n${spokenChoices(choices)}`, note: item.note,
+    })];
+  }
+  return [examQuestion({
+    prompt: item.prompt, target: item.target || null, choices: shuffle([...item.choices]),
+    answer: item.answer, note: item.note, stacked: !!item.stacked,
+  })];
+}
+
 // A 청해 section is unanswerable if the browser has no Japanese voice, so the
 // scripts are revealed as text instead of leaving the whole paper blank. The
 // 청해 쪽지 공부 degrades the same way; here it is the difference between a
@@ -2787,9 +2947,9 @@ function examSpeechAvailable() {
   return "speechSynthesis" in window;
 }
 
-function examStore() {
+function examStore(set = exam.set || currentExamSet()) {
   try {
-    return JSON.parse(localStorage.getItem(EXAM_KEY) || "{}") || {};
+    return JSON.parse(localStorage.getItem(set.storeKey) || "{}") || {};
   } catch {
     return {};
   }
@@ -2798,24 +2958,55 @@ function examStore() {
 // Scales a block's raw correct count onto its official maximum. Sections that
 // have never been sat are reported as 미응시 rather than scored 0 — a paper you
 // did not take is not a paper you failed.
-function examBlockScore(store) {
-  return EXAM_SCALE.map((block) => {
-    const taken = block.sections.filter((id) => store[id]);
-    const correct = taken.reduce((a, id) => a + store[id].correct, 0);
-    const total = block.sections.reduce(
-      (a, id) => a + EXAM_SPEC.find((s) => s.id === id).mondai.reduce((b, m) => b + m.count, 0),
-      0
-    );
+// A part is a whole section or some of its もんだい. Per-もんだい counts are
+// stored since 2026-12-22; an older N4 record has only the section total,
+// which is all an N4 block (whole sections) ever needs.
+function examBlockScore(store, set = exam.set || currentExamSet()) {
+  return set.scale.map((block) => {
+    let correct = 0;
+    let total = 0;
+    let complete = true;
+    for (const part of block.parts) {
+      const spec = set.spec.find((s) => s.id === part.section);
+      const mondai = part.mondai ? spec.mondai.filter((m) => part.mondai.includes(m.n)) : spec.mondai;
+      total += mondai.reduce((b, m) => b + m.count, 0);
+      const rec = store[part.section];
+      if (!rec) { complete = false; continue; }
+      correct += part.mondai
+        ? mondai.reduce((b, m) => b + ((rec.byMondai && rec.byMondai[m.n]) || 0), 0)
+        : rec.correct;
+    }
     const score = Math.round((correct / total) * block.max);
-    return { ...block, correct, total, score, complete: taken.length === block.sections.length };
+    return { ...block, correct, total, score, complete };
   });
 }
 
 function renderExamStart() {
-  const store = examStore();
+  const set = currentExamSet();
+  exam.set = set;
+  const chips = document.getElementById("exam-sets");
+  chips.innerHTML = "";
+  for (const s of EXAM_SETS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `exam-set-btn${s.id === set.id ? " active" : ""}`;
+    b.dataset.set = s.id;
+    b.textContent = s.chip;
+    b.addEventListener("click", () => {
+      try { localStorage.setItem(EXAM_SET_KEY, s.id); } catch { /* blocked storage */ }
+      renderExamStart();
+    });
+    chips.append(b);
+  }
+  document.getElementById("exam-title").textContent = set.title;
+  document.getElementById("exam-set-intro").textContent = set.intro;
+  const blocksMax = set.scale.reduce((a, b) => a + b.max, 0);
+  document.getElementById("exam-foot").textContent =
+    `채점: ${set.scale.map((b) => `${b.label} ${b.max}점`).join(" + ")} = ${blocksMax}점, 합격선은 합계 ${set.passTotal}점에 구분별 ${set.passBlock}점입니다. 실제 시험은 문항마다 배점이 다른 척도 점수라, 여기 점수는 맞힌 비율을 단순 환산한 참고치입니다.`;
+  const store = examStore(set);
   const host = document.getElementById("exam-sections");
   host.innerHTML = "";
-  for (const spec of EXAM_SPEC) {
+  for (const spec of set.spec) {
     const count = spec.mondai.reduce((a, m) => a + m.count, 0);
     const done = store[spec.id];
     const card = document.createElement("div");
@@ -2842,24 +3033,25 @@ function renderExamStart() {
     host.append(card);
   }
 
-  const blocks = examBlockScore(store);
+  const blocks = examBlockScore(store, set);
   const line = document.getElementById("exam-last");
   if (!blocks.some((b) => b.correct > 0 || b.complete)) {
     line.hidden = true;
   } else {
     const total = blocks.reduce((a, b) => a + b.score, 0);
     const anyMissing = blocks.some((b) => !b.complete);
-    const pass = total >= EXAM_PASS_TOTAL && blocks.every((b) => b.score >= EXAM_PASS_BLOCK);
+    const pass = total >= set.passTotal && blocks.every((b) => b.score >= set.passBlock);
     line.innerHTML =
       blocks.map((b) => `${b.label} <strong>${b.score}</strong>/${b.max}`).join(" · ") +
-      ` → 합계 <strong>${total}</strong>/180 ` +
+      ` → 합계 <strong>${total}</strong>/${blocksMax} ` +
       (anyMissing ? "<em>(아직 안 친 교시가 있습니다)</em>" : pass ? "<em class='exam-pass'>합격선 통과</em>" : "<em class='exam-fail'>합격선 미달</em>");
     line.hidden = false;
   }
 }
 
 async function startExamSection(id) {
-  const { spec, questions } = await buildExamSection(id);
+  exam.set = currentExamSet();
+  const { spec, questions } = await buildExamSection(id, exam.set);
   exam.section = spec;
   exam.questions = questions;
   exam.answers = questions.map(() => null);
@@ -2952,7 +3144,15 @@ function renderExamQuestion() {
     const p = document.createElement("p");
     p.className = `exam-prompt${q.promptClass === "big" ? " big" : ""}`;
     p.lang = "ja";
-    p.textContent = q.prompt;
+    const at = q.target ? q.prompt.indexOf(q.target) : -1;
+    if (at >= 0) {
+      const u = document.createElement("u");
+      u.className = "exam-target";
+      u.textContent = q.target;
+      p.append(q.prompt.slice(0, at), u, q.prompt.slice(at + q.target.length));
+    } else {
+      p.textContent = q.prompt;
+    }
     body.append(p);
   }
   if (q.sub) {
@@ -2970,7 +3170,10 @@ function renderExamQuestion() {
     btn.className = "choice-btn exam-choice";
     if (exam.answers[exam.index] === choice) btn.classList.add("picked");
     btn.innerHTML = `<span class="exam-num">${i + 1}</span>`;
-    btn.append(document.createTextNode(choice));
+    // Spoken choices: the sheet carries only the number, as on the real paper —
+    // unless there is no voice, in which case the transcript above has the text.
+    if (!q.audioChoices || !examSpeechAvailable()) btn.append(document.createTextNode(choice));
+    else btn.classList.add("audio-choice");
     btn.addEventListener("click", () => {
       exam.answers[exam.index] = choice;
       renderExamQuestion();
@@ -2998,9 +3201,11 @@ function submitExam() {
   exam.timer = null;
   if (window.speechSynthesis) window.speechSynthesis.cancel();
   let correct = 0;
+  const byMondai = {};
   exam.questions.forEach((q, i) => {
     const right = exam.answers[i] === q.answer;
     if (right) correct += 1;
+    if (right) byMondai[q.mondai.n] = (byMondai[q.mondai.n] || 0) + 1;
     // The five もんだい drawn from the quiz files feed the same Leitner schedule
     // the 쪽지 공부 does — a word you missed under exam conditions is exactly a
     // word to see again tomorrow. The exam-only formats have no key and are
@@ -3008,9 +3213,9 @@ function submitExam() {
     if (q.reviewType && q.reviewKey) recordAnswerOutcome(q.reviewType, q.reviewKey, right);
   });
   const store = examStore();
-  store[exam.section.id] = { correct, total: exam.questions.length, at: todayStr() };
+  store[exam.section.id] = { correct, total: exam.questions.length, at: todayStr(), byMondai };
   try {
-    localStorage.setItem(EXAM_KEY, JSON.stringify(store));
+    localStorage.setItem((exam.set || currentExamSet()).storeKey, JSON.stringify(store));
   } catch {
     /* a full or blocked localStorage must not lose the result on screen */
   }
@@ -3039,17 +3244,19 @@ function renderExamResult(correct) {
   }
   host.append(byMondai);
 
-  const blocks = examBlockScore(examStore());
+  const set = exam.set || currentExamSet();
+  const blocks = examBlockScore(examStore(set), set);
   const total = blocks.reduce((a, b) => a + b.score, 0);
+  const max = blocks.reduce((a, b) => a + b.max, 0);
   const scale = document.createElement("div");
   scale.className = "exam-scale";
   scale.innerHTML =
     blocks
       .map(
         (b) =>
-          `<p>${b.label} <strong>${b.score}</strong>/${b.max}${b.complete ? "" : " <em>(미응시 교시 포함)</em>"}${b.complete && b.score < EXAM_PASS_BLOCK ? " <em class='exam-fail'>기준점 미달</em>" : ""}</p>`
+          `<p>${b.label} <strong>${b.score}</strong>/${b.max}${b.complete ? "" : " <em>(미응시 교시 포함)</em>"}${b.complete && b.score < set.passBlock ? " <em class='exam-fail'>기준점 미달</em>" : ""}</p>`
       )
-      .join("") + `<p class="exam-total">합계 <strong>${total}</strong> / 180　(합격 ${EXAM_PASS_TOTAL}점, 구분별 ${EXAM_PASS_BLOCK}점)</p>`;
+      .join("") + `<p class="exam-total">합계 <strong>${total}</strong> / ${max}　(합격 ${set.passTotal}점, 구분별 ${set.passBlock}점)</p>`;
   host.append(scale);
 }
 
@@ -3125,6 +3332,227 @@ function setupExam() {
   });
 }
 
+// ---------- 홈 · 일정 ----------
+// 2026-12-22 ("일정 탭을 만들어두고 시험일정들과 디데이 … 메인페이지도 만들어서
+// 시험접수 디데이, 시험일 디데이, 내 학습 스케쥴"). 홈 is the first screen: the
+// next exam and its registration window as D-days, where the study plan stands
+// today, and what is coming up. 일정 is the full roadmap behind it.
+//
+// Three sources, none duplicated: data/levels.json (exam dates, already the
+// topbar's source), data/schedule.json (the suggested study phases — authored
+// and labelled 제안, not a fact), and the owner's own entries, which are
+// personal and so live in localStorage only (MY_SCHEDULE_KEY, not per level:
+// a dentist appointment is not an N3 fact).
+const MY_SCHEDULE_KEY = "jlpt_my_schedule";
+
+function loadMySchedule() {
+  try {
+    const list = JSON.parse(localStorage.getItem(MY_SCHEDULE_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((e) => e && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.text) : [];
+  } catch {
+    return [];
+  }
+}
+function saveMySchedule(list) {
+  try {
+    localStorage.setItem(MY_SCHEDULE_KEY, JSON.stringify(list));
+  } catch {
+    /* a blocked localStorage must not break the page */
+  }
+}
+
+function ddayText(dateStr) {
+  const n = daysUntil(dateStr);
+  return n > 0 ? `D-${n}` : n === 0 ? "D-day" : `D+${-n}`;
+}
+function shortDate(dateStr) {
+  return `${Number(dateStr.slice(5, 7))}/${Number(dateStr.slice(8))}`;
+}
+function rangeText(a, b) {
+  return `${a.replace(/-/g, ".")} ~ ${shortDate(b)}`;
+}
+
+function currentPhase(schedule, today) {
+  return schedule.phases.find((p) => p.start <= today && today <= p.end) || null;
+}
+
+// Every dated thing in one list: exam days, registration windows, phase starts
+// and the owner's entries. Home shows the next few, 일정 does not need it.
+function upcomingEvents(levels, schedule, mine, today) {
+  const ev = [];
+  for (const l of levels) {
+    if (l.registration) {
+      const tag = l.registration.confirmed ? "" : " (예상)";
+      ev.push({ date: l.registration.start, text: `${l.label} 접수 시작${tag}`, kind: "reg" });
+      ev.push({ date: l.registration.end, text: `${l.label} 접수 마감${tag}`, kind: "reg" });
+    }
+    ev.push({ date: l.examDate, text: `${l.label} 시험${l.examConfirmed ? "" : " (예정)"}`, kind: "exam" });
+  }
+  for (const p of schedule.phases) ev.push({ date: p.start, text: `학습 단계: ${p.name}`, kind: "phase" });
+  for (const m of mine) ev.push({ date: m.date, text: m.text, kind: "mine" });
+  return ev.filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function eventRow(e) {
+  const li = document.createElement("li");
+  li.className = `event event-${e.kind}`;
+  const d = document.createElement("span");
+  d.className = "event-dday";
+  d.textContent = ddayText(e.date);
+  const t = document.createElement("span");
+  t.className = "event-text";
+  t.textContent = `${shortDate(e.date)} · ${e.text}`;
+  li.append(d, t);
+  return li;
+}
+
+async function loadHomeData() {
+  const [levels, schedule] = await Promise.all([loadJson("data/levels.json"), loadJson("data/schedule.json")]);
+  return { levels, schedule };
+}
+
+async function renderHome() {
+  const { levels, schedule } = await loadHomeData();
+  const today = todayStr();
+  const next = nextExam(levels, today);
+
+  const tiles = document.getElementById("home-ddays");
+  tiles.innerHTML = "";
+  const tile = (label, big, sub) => {
+    const t = document.createElement("div");
+    t.className = "dday-tile";
+    t.innerHTML = `<p class="dday-label"></p><p class="dday-big"></p><p class="dday-sub"></p>`;
+    t.querySelector(".dday-label").textContent = label;
+    t.querySelector(".dday-big").textContent = big;
+    t.querySelector(".dday-sub").textContent = sub;
+    tiles.append(t);
+  };
+  if (next) {
+    tile(`${next.label} 시험`, ddayText(next.examDate), `${next.examDate.replace(/-/g, ".")}${next.examConfirmed ? "" : " 예정"}`);
+    const reg = next.registration;
+    if (reg && today <= reg.end) {
+      const open = today >= reg.start;
+      tile(open ? `${next.label} 접수 마감` : `${next.label} 접수 시작`, ddayText(open ? reg.end : reg.start),
+        `${shortDate(reg.start)}~${shortDate(reg.end)}${reg.confirmed ? "" : " 예상"}`);
+    }
+  } else {
+    tile("시험", "—", "예정된 시험이 없습니다");
+  }
+
+  const phase = currentPhase(schedule, today);
+  const box = document.getElementById("home-phase");
+  box.innerHTML = "";
+  if (phase) {
+    const h = document.createElement("p");
+    h.className = "phase-name";
+    h.textContent = `${phase.name} · ${shortDate(phase.start)}~${shortDate(phase.end)} (남은 ${daysUntil(phase.end) + 1}일)`;
+    const ul = document.createElement("ul");
+    ul.className = "phase-goals";
+    phase.goals.forEach((g) => {
+      const li = document.createElement("li");
+      li.textContent = g;
+      ul.append(li);
+    });
+    box.append(h, ul);
+  } else {
+    box.textContent = "지금 진행 중인 학습 단계가 없습니다.";
+  }
+  const routine = schedule.routine && schedule.routine[(new Date(`${today}T00:00:00`).getDay() + 6) % 7];
+  const rEl = document.getElementById("home-routine");
+  rEl.textContent = routine ? `오늘 ${dayLabel(today)}: ${routine}` : "";
+  rEl.hidden = !routine;
+
+  const list = document.getElementById("home-upcoming");
+  list.innerHTML = "";
+  upcomingEvents(levels, schedule, loadMySchedule(), today).slice(0, 5).forEach((e) => list.append(eventRow(e)));
+}
+
+async function renderSchedule() {
+  const { levels, schedule } = await loadHomeData();
+  const today = todayStr();
+
+  const road = document.getElementById("schedule-roadmap");
+  road.innerHTML = "";
+  for (const l of levels) {
+    const done = l.examDate < today;
+    const card = document.createElement("div");
+    card.className = `road-item${done ? " done" : ""}${nextExam(levels, today) === l ? " next" : ""}`;
+    const reg = l.registration;
+    const regState = !reg ? "" : today < reg.start ? `시작 ${ddayText(reg.start)}` : today <= reg.end ? `접수 중 · 마감 ${ddayText(reg.end)}` : "마감";
+    card.innerHTML = `<div class="road-head"><strong></strong><span class="road-dday"></span></div>
+      <p class="road-line road-exam"></p><p class="road-line road-reg"></p>`;
+    card.querySelector("strong").textContent = l.label;
+    card.querySelector(".road-dday").textContent = done ? "응시 완료" : ddayText(l.examDate);
+    card.querySelector(".road-exam").textContent = `시험일 ${l.examDate.replace(/-/g, ".")}${l.examConfirmed ? " (확정)" : " (예정 · 공식 공지 전)"}`;
+    card.querySelector(".road-reg").textContent = reg
+      ? `접수 ${rangeText(reg.start, reg.end)}${reg.confirmed ? " (확정)" : " (작년 기준 예상)"}${done ? "" : ` · ${regState}`}`
+      : "";
+    road.append(card);
+  }
+
+  const phases = document.getElementById("schedule-phases");
+  phases.innerHTML = "";
+  document.getElementById("schedule-plan-title").textContent = schedule.title;
+  document.getElementById("schedule-plan-note").textContent = schedule.note;
+  for (const p of schedule.phases) {
+    const li = document.createElement("li");
+    const state = p.end < today ? "past" : p.start <= today ? "now" : "future";
+    li.className = `phase ${state}`;
+    li.innerHTML = `<p class="phase-name"></p><p class="phase-goals-line"></p>`;
+    li.querySelector(".phase-name").textContent = `${state === "now" ? "▶ " : ""}${p.name} · ${shortDate(p.start)}~${shortDate(p.end)}`;
+    li.querySelector(".phase-goals-line").textContent = p.goals.join(" / ");
+    phases.append(li);
+  }
+  renderMySchedule();
+}
+
+function renderMySchedule() {
+  const today = todayStr();
+  const list = document.getElementById("my-schedule-list");
+  list.innerHTML = "";
+  const mine = loadMySchedule().sort((a, b) => a.date.localeCompare(b.date));
+  if (!mine.length) {
+    const li = document.createElement("li");
+    li.className = "my-empty";
+    li.textContent = "아직 넣은 일정이 없습니다. 위에서 날짜와 할 일을 넣어 보세요.";
+    list.append(li);
+    return;
+  }
+  for (const m of mine) {
+    const li = eventRow({ ...m, kind: "mine" });
+    if (m.date < today) li.classList.add("past");
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "my-del";
+    del.textContent = "삭제";
+    del.setAttribute("aria-label", `${m.text} 삭제`);
+    del.addEventListener("click", () => {
+      saveMySchedule(loadMySchedule().filter((e) => e.id !== m.id));
+      renderMySchedule();
+    });
+    li.append(del);
+    list.append(li);
+  }
+}
+
+function setupSchedule() {
+  const form = document.getElementById("my-schedule-form");
+  const dateEl = document.getElementById("my-schedule-date");
+  dateEl.value = todayStr();
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = document.getElementById("my-schedule-text").value.trim();
+    const date = dateEl.value;
+    if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const list = loadMySchedule();
+    list.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, date, text });
+    saveMySchedule(list);
+    document.getElementById("my-schedule-text").value = "";
+    renderMySchedule();
+  });
+  document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.goto)));
+}
+
 // ---------- Init ----------
 async function init() {
   setupTabs();
@@ -3133,6 +3561,8 @@ async function init() {
   setupExam();
   setupWriting();
   setupCards();
+  setupSchedule();
+  showTab(location.hash.slice(1));
   const [plan, levels] = await Promise.all([levelJson("plan"), loadJson("data/levels.json")]);
   renderTopbar(plan, levels);
 }

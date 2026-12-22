@@ -204,9 +204,10 @@ main {
 
 .buildstamp { text-align: center; color: var(--muted); font-size: 0.72rem; padding: 16px 0 24px; }
 
-/* Four short labels fit one row on a phone. */
-.tabs { flex-wrap: nowrap; gap: 6px; }
-.tab-btn { flex: 1 1 0; min-width: 0; padding: 10px 2px; font-size: clamp(0.78rem, 3.2vw, 0.9rem); white-space: nowrap; }
+/* Six tabs since 2026-12-22 (홈·일정 added): two rows of three, so every
+   label stays full size at 320px instead of shrinking six across. */
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tab-btn { min-width: 0; padding: 10px 2px; font-size: 0.9rem; white-space: nowrap; }
 .radical-intro { color: var(--muted); font-size: 0.85rem; line-height: 1.6; margin: 0; }
 .radical-search-label { display: block; margin-top: 12px; font-size: 0.9rem; font-weight: 600; }
 .radical-search { width: 100%; margin: 6px 0; padding: 11px; border: 1px solid var(--border); border-radius: 9px; font: inherit; background: var(--card); color: var(--text); }
@@ -412,3 +413,56 @@ main {
 .quiz-count-options .btn.preferred { background: var(--accent); color: var(--accent-text); }
 #quiz-count-cancel, .quiz-quit { width: 100%; }
 .quiz-quit { margin-top: 18px; }
+
+/* 모의고사 set picker (N4 / N3 제n회) */
+.exam-sets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.exam-set-btn { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 0.88rem; cursor: pointer; }
+.exam-set-btn.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.exam-target { text-decoration-thickness: 2px; text-underline-offset: 4px; }
+/* Spoken choices show only their number; four of them sit on one row. */
+.exam-choices:has(.audio-choice) { grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); }
+.exam-choice.audio-choice { justify-content: center; }
+
+/* 홈 */
+.dday-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.dday-tile { border: 1px solid var(--border); border-radius: 12px; padding: 12px; text-align: center; }
+.dday-tile:first-child { border-color: var(--accent); }
+.dday-label { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.dday-big { margin: 4px 0; font-size: 2rem; font-weight: 700; color: var(--accent); line-height: 1.1; }
+.dday-sub { margin: 0; color: var(--muted); font-size: 0.8rem; }
+.home-phase .phase-name { margin: 0 0 6px; font-weight: 600; }
+.phase-goals { margin: 0; padding-left: 20px; line-height: 1.7; }
+.home-routine { margin: 10px 0 0; padding: 10px; border-radius: 10px; background: var(--bg); font-size: 0.92rem; }
+.home-shortcuts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 16px; }
+.home-shortcuts .btn { margin: 0; padding: 12px 4px; font-size: 0.88rem; }
+.event-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.event { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.event:first-child { border-top: none; }
+.event-dday { flex: 0 0 64px; font-weight: 700; color: var(--accent); font-size: 0.9rem; }
+.event-text { flex: 1; min-width: 0; font-size: 0.92rem; }
+.event-exam .event-text { font-weight: 600; }
+.event.past { opacity: 0.5; }
+.my-empty { color: var(--muted); font-size: 0.9rem; padding: 6px 0; }
+.my-del { border: none; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; padding: 4px; }
+
+/* 일정 */
+.roadmap { display: grid; gap: 10px; }
+.road-item { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.road-item.next { border-color: var(--accent); }
+.road-item.done { opacity: 0.55; }
+.road-head { display: flex; justify-content: space-between; align-items: baseline; }
+.road-head strong { font-size: 1.15rem; }
+.road-dday { font-weight: 700; color: var(--accent); }
+.road-line { margin: 4px 0 0; font-size: 0.88rem; color: var(--muted); }
+.schedule-foot { color: var(--muted); font-size: 0.8rem; line-height: 1.6; margin: 10px 0 0; }
+.phase-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.phase { padding: 8px 0; border-top: 1px solid var(--border); }
+.phase:first-child { border-top: none; }
+.phase .phase-name { margin: 0; font-weight: 600; }
+.phase-goals-line { margin: 2px 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.5; }
+.phase.past { opacity: 0.5; }
+.phase.now .phase-name { color: var(--accent); }
+.my-schedule-form { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; margin-bottom: 10px; }
+.my-schedule-form input { min-width: 0; padding: 9px; border: 1px solid var(--border); border-radius: 9px; font: inherit; background: var(--card); color: var(--text); }
+.my-schedule-form .btn { margin: 0; padding: 9px 12px; }
+@media (max-width: 360px) { .my-schedule-form { grid-template-columns: 1fr auto; } .my-schedule-form #my-schedule-date { grid-column: 1 / -1; } }

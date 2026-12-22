@@ -12,6 +12,9 @@ const PORT = 8123;
 // The owner studies off a phone; every layout budget in CLAUDE.md is measured here.
 const PHONE = { width: 390, height: 844 };
 const URL = `http://localhost:${PORT}`;
+// The 쪽지 공부 tab by hash: 홈 opens by default since 2026-12-22, and most
+// blocks below start on the quiz list.
+const APP = `${URL}/#quiz`;
 const ROOT = path.join(__dirname, "..");
 const CLOUD_CHROMIUM = "/opt/pw-browsers/chromium"; // stable path in Claude Code cloud sessions
 
@@ -194,7 +197,7 @@ async function main() {
       page.on("pageerror", (e) => consoleErrors.push("pageerror: " + e.message));
 
       await withFixedDate(page, plan.weeks[2].start); // safely mid-plan, avoids boundary flakiness
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.waitForSelector("#today-task");
 
       // Cache-busting: the deploy workflow rewrites these markers to the commit
@@ -229,17 +232,17 @@ async function main() {
         assert(lang === "ja", `${sel} is marked lang="ja" so kanji use Japanese glyph shapes (got "${lang}")`);
       }
 
-      // The four top-level study areas stay on one row at phone width.
+      // Six tabs since 2026-12-22, laid out as two rows of three.
       const tabs = await page.$$eval(".tab-btn", (els) => els.map((e) => e.textContent));
       assert(
-        tabs.join(" | ") === "쪽지 공부 | 암기 노트 | 한자 기초 | 모의고사",
+        tabs.join(" | ") === "홈 | 쪽지 공부 | 암기 노트 | 한자 기초 | 모의고사 | 일정",
         `only the tabs that get used are there (got "${tabs.join(" | ")}")`
       );
       const rows = await page.evaluate(
         () => new Set([...document.querySelectorAll(".tab-btn")].map((b) => b.getBoundingClientRect().top)).size
       );
-      assert(rows === 1, `the tab row still fits one line on a phone (${rows} rows)`);
-      assert(await page.isVisible("#quiz-start"), "쪽지 공부 is the tab that opens");
+      assert(rows === 2, `the six tabs sit in two rows of three on a phone (${rows} rows)`);
+      assert(await page.isVisible("#quiz-start"), "#quiz opens the 쪽지 공부 tab");
       const topLine = (await page.textContent("#today-task")).trim();
       assert(topLine.length > 0, "the topbar still says what to do today");
 
@@ -591,7 +594,7 @@ async function main() {
     {
       const page = await browser.newPage();
       await withFixedDate(page, plan.weeks[2].start);
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-vocab");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -646,7 +649,7 @@ async function main() {
       const errs = [];
       page.on("pageerror", (e) => errs.push(e.message));
       page.on("console", (m) => m.type() === "error" && errs.push(m.text()));
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="radical"]');
       await page.waitForSelector("#radical-groups .card");
 
@@ -895,7 +898,7 @@ async function main() {
       // phone size, and the default 1280x720 wraps so little that the height
       // assertion below would pass whatever the note said.
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-kanji");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -930,7 +933,7 @@ async function main() {
     // word that fills it, and getting it right has to move the word up a box.
     {
       const page = await browser.newPage();
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.evaluate(() => localStorage.clear());
       await page.reload({ waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
@@ -959,7 +962,7 @@ async function main() {
     // remaining hint is not the answer, using it credits a right answer in full.
     {
       const page = await browser.newPage();
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.evaluate(() => localStorage.clear());
       await page.reload({ waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
@@ -1027,7 +1030,7 @@ async function main() {
     // --- 독해: the Korean translation shows after answering ---
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const missing = await page.evaluate(async () => {
         const all = await fetch("data/n4/reading.json").then((x) => x.json());
         return all
@@ -1061,7 +1064,7 @@ async function main() {
     // quiz's 뜻 힌트 this is not behind a tap: the question is not what 독해 tests.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const q = await page.evaluate(async () => {
         const all = await fetch("data/n4/reading.json").then((x) => x.json());
         const bad = [];
@@ -1137,7 +1140,7 @@ async function main() {
       assert(blank.length === 0, `no gloss is empty or left in Japanese (${blank.slice(0, 3).map(([k]) => k).join(" ")})`);
 
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-vocab");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -1189,7 +1192,7 @@ async function main() {
     {
       for (const type of ["kanji", "grammar", "listening"]) {
         const page = await browser.newPage({ viewport: PHONE });
-        await page.goto(URL, { waitUntil: "networkidle" });
+        await page.goto(APP, { waitUntil: "networkidle" });
         await page.click('.tab-btn[data-tab="quiz"]');
         await startSubject(page, `#start-${type}`);
         await page.waitForSelector("#quiz-choices .choice-btn");
@@ -1207,7 +1210,7 @@ async function main() {
     // so this checks every entry with the page's own stripRuby, not a copy of it.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const r = await page.evaluate(async () => {
         const all = await fetch("data/n4/reading.json").then((x) => x.json());
         const bad = [];
@@ -1237,7 +1240,7 @@ async function main() {
     // --- 독해: tapping a word in the passage shows its reading ---
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-reading");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -1290,7 +1293,7 @@ async function main() {
     // a word that kanji.json/vocab.json carry outright.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-reading");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -1330,7 +1333,7 @@ async function main() {
     // the whole corpus is checked rather than whichever run a round draws.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const cover = await page.evaluate(async () => {
         await Promise.all([buildXrefIndex(), buildGloss()]);
         const RE = /([\u4E00-\u9FFF]+)（([\u3040-\u309F]+)）/gu;
@@ -1363,7 +1366,7 @@ async function main() {
     // alone would have printed one of those on both.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const split = await page.evaluate(async () => {
         const gloss = await buildGloss();
         await buildXrefIndex();
@@ -1399,7 +1402,7 @@ async function main() {
     // --- 문법 words are tappable too ---
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await startSubject(page, "#start-grammar");
       await page.waitForSelector("#quiz-choices .choice-btn");
       // The blank direction: ★ questions (random since 2026-11-05) show slots
@@ -1446,7 +1449,7 @@ async function main() {
     //     寒くないです would gloss ないで as "~하지 말고".
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const sweep = await page.evaluate(async () => {
         await Promise.all([buildXrefIndex(), buildGloss(), buildPatterns()]);
         const file = await fetch("data/n4/pattern.json").then((r) => r.json());
@@ -1518,7 +1521,7 @@ async function main() {
     {
       for (const [type, btn] of [["reading", "#start-reading"], ["grammar", "#start-grammar"]]) {
         const page = await browser.newPage({ viewport: PHONE });
-        await page.goto(URL, { waitUntil: "networkidle" });
+        await page.goto(APP, { waitUntil: "networkidle" });
         await page.click('.tab-btn[data-tab="quiz"]');
         await startSubject(page, btn);
         await page.waitForSelector("#quiz-choices .choice-btn");
@@ -1563,7 +1566,7 @@ async function main() {
     // answers. Measured at 390x844 against the longest line the data can show.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-reading");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -1648,7 +1651,7 @@ async function main() {
     // 블라인드로 써보는 순서로 하자"). Watch → copy → recall.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       // It is not on the 쪽지 공부 tab any more, and a leftover launcher there
       // would be a dead button nobody notices.
       assert(
@@ -1830,7 +1833,7 @@ async function main() {
     // review queue already shipped once ("매일같은게 보임").
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="radical"]');
       await page.click("#start-writing");
       await page.waitForSelector("#write-prompt");
@@ -1887,7 +1890,7 @@ async function main() {
     // character would render half-drawn.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="radical"]');
       await page.click("#start-writing");
       await page.waitForSelector("#write-prompt");
@@ -1928,7 +1931,7 @@ async function main() {
     // some other word and dropped.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const lead = await page.evaluate(async () => {
         await Promise.all([buildXrefIndex(), buildStrokeData(), buildKanjiChars()]);
         // A word whose characters are all in the 기초 set, so the round must pick them.
@@ -2022,7 +2025,7 @@ async function main() {
     // builders rather than trusting the spec it is checking.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const built = await page.evaluate(async () => {
         const out = [];
         for (const spec of EXAM_SPEC) {
@@ -2063,7 +2066,7 @@ async function main() {
     // the counts, so growing a pool can't be undone by raising a count.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const worst = await page.evaluate(async () => {
         // Identity = everything the builder does NOT re-shuffle per render.
         // Including `choices` would make every render look unique and the whole
@@ -2136,7 +2139,7 @@ async function main() {
     // per section catches a regression of that rate with room to spare.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const r = await page.evaluate(async () => {
         const out = { papers: 0, dupKey: [], dupQuestion: [] };
         for (let i = 0; i < 40; i++) {
@@ -2175,7 +2178,7 @@ async function main() {
     // file, which is why the last-resort fill has to be there at all.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const r = await page.evaluate(async () => {
         const d = await buildExamData();
         const words = d.kanji.filter((v) => /[一-鿿]/.test(v.word));
@@ -2205,7 +2208,7 @@ async function main() {
     // "picked", never "correct"/"wrong", and no note is on screen.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="exam"]');
       await page.evaluate(() => startExamSection("moji"));
       await page.waitForSelector(".exam-choice");
@@ -2229,7 +2232,7 @@ async function main() {
     // did not take is not a paper you failed.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="exam"]');
       const scored = await page.evaluate(async () => {
         await startExamSection("moji");
@@ -2261,7 +2264,7 @@ async function main() {
     // a word you missed under a clock is exactly a word to see again tomorrow.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="exam"]');
       const probe = await page.evaluate(async () => {
         await startExamSection("moji");
@@ -2284,7 +2287,7 @@ async function main() {
     // every question of the longest section rather than whichever one loads.
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="exam"]');
       await page.evaluate(() => startExamSection("bunpou"));
       await page.waitForSelector(".exam-choice");
@@ -2341,7 +2344,7 @@ async function main() {
       // change to kana the question prints (okurigana, a leading お, the ご of
       // 昼ご飯) — that would be eliminated without reading the kanji.
       const page = await browser.newPage();
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const probe = await page.evaluate(async () => {
         const items = await levelJson("kanji");
         const out = { broken: [], near: 0 };
@@ -2401,7 +2404,7 @@ async function main() {
       assert(reading.every((e) => !e.kind || ["long", "info"].includes(e.kind)), "독해 kind is only long or info");
 
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-grammar");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -2463,7 +2466,7 @@ async function main() {
     // --- 오답 통계: counts per item, a list of repeat misses, and a drill ---
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.evaluate(() => localStorage.clear());
       await page.reload({ waitUntil: "networkidle" });
       const rec = await page.evaluate(() => {
@@ -2495,7 +2498,7 @@ async function main() {
     // --- 한자·유의어: the question's Korean appears under it only after answering ---
     for (const [type, field, pre] of [["kanji", "sentenceKo", ""], ["synonym", "meaning", ""], ["usage", "ko", "(정답 문장) "]]) {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, `#start-${type}`);
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -2522,7 +2525,7 @@ async function main() {
       // switch quiz type mid-round.
       const promptSize = async (type, sel = "#quiz-prompt") => {
         const page = await browser.newPage({ viewport: PHONE });
-        await page.goto(URL, { waitUntil: "networkidle" });
+        await page.goto(APP, { waitUntil: "networkidle" });
         await page.click('.tab-btn[data-tab="quiz"]');
         await startSubject(page, `#start-${type}`);
         await page.waitForSelector("#quiz-choices .choice-btn");
@@ -2569,7 +2572,7 @@ async function main() {
       for (const [type, expected] of Object.entries(EXPECT)) {
         const page = await browser.newPage({ viewport: PHONE });
         await spyOnSpeech(page);
-        await page.goto(URL, { waitUntil: "networkidle" });
+        await page.goto(APP, { waitUntil: "networkidle" });
         await page.click('.tab-btn[data-tab="quiz"]');
         await startSubject(page, `#start-${type}`);
         await page.waitForSelector("#quiz-choices .choice-btn");
@@ -2614,7 +2617,7 @@ async function main() {
     {
       const page = await browser.newPage({ viewport: PHONE });
       await spyOnSpeech(page);
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-grammar");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -2718,7 +2721,7 @@ async function main() {
     {
       const page = await browser.newPage({ viewport: PHONE });
       await spyOnSpeech(page);
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, "#start-listening");
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -2756,7 +2759,7 @@ async function main() {
       { type: "vocab", file: "vocab.json", keyField: "word" },
     ]) {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await startSubject(page, `#start-${type}`);
       await page.waitForSelector("#quiz-choices .choice-btn");
@@ -2793,7 +2796,7 @@ async function main() {
     {
       const STALE = "存在しない語";
       let page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await page.waitForSelector("#wrong-note");
       assert(await page.isVisible("#wrong-empty"), "the note says so while nothing was missed today");
@@ -2899,7 +2902,7 @@ async function main() {
       // --- The legacy wrong-answer queue still migrates, but is not today's miss ---
       const keys = await (async () => {
         const probe = await browser.newPage({ viewport: PHONE });
-        await probe.goto(URL, { waitUntil: "networkidle" });
+        await probe.goto(APP, { waitUntil: "networkidle" });
         const k = await probe.evaluate(async () => (await levelJson("kanji")).slice(0, 12).map((e) => e.word));
         await probe.close();
         return k;
@@ -2911,7 +2914,7 @@ async function main() {
         },
         [keys, STALE]
       );
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click('.tab-btn[data-tab="quiz"]');
       await page.waitForSelector("#wrong-note");
       await page.waitForFunction(() => document.querySelectorAll(".wrong-group").length === 0 && !document.getElementById("wrong-empty").hidden);
@@ -2945,7 +2948,7 @@ async function main() {
     // "매일같은게 보임" was (2026-10-17).
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const spread = await page.evaluate(() => {
         const sched = {};
         for (let i = 0; i < 20; i++) sched[`w${i}`] = { box: 0, due: todayStr() };
@@ -2971,7 +2974,7 @@ async function main() {
     // --- 오답만 풀기 drills today's misses; right answers leave the note, the schedule moves on ---
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const seeded = await page.evaluate(async () => {
         const vocab = await levelJson("vocab");
         // Exactly a round's worth, so one drill could empty it were nothing missed.
@@ -3064,7 +3067,7 @@ async function main() {
     // --- A round is at most half review, so new words still come up ---
     {
       const page = await browser.newPage();
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       const pools = await page.evaluate(() => {
         const items = Array.from({ length: 40 }, (_, i) => ({ word: `w${i}` }));
         // Due twice over a round — the case that used to make every round 100%
@@ -3148,7 +3151,7 @@ async function main() {
         const u = r.url().replace(URL, "").replace(/^\//, "").split("?")[0];
         if (u.startsWith("data/")) seen.set(u, (seen.get(u) || 0) + 1);
       });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.evaluate(() => startQuiz("kanji"));
       await page.evaluate(() => startQuiz("reading"));
       await page.click('.tab-btn[data-tab="radical"]');
@@ -3213,7 +3216,7 @@ async function main() {
       for (const date of samples) {
         const page = await browser.newPage({ viewport: PHONE });
         await withFixedDate(page, date);
-        await page.goto(URL, { waitUntil: "networkidle" });
+        await page.goto(APP, { waitUntil: "networkidle" });
         await page.waitForSelector("#dday");
         const week = plan.weeks.find((w) => date >= w.start && date <= w.end);
         const weekday = new Date(`${date}T00:00:00`).getDay();
@@ -3236,7 +3239,7 @@ async function main() {
     {
       const before = await browser.newPage({ viewport: PHONE });
       await withFixedDate(before, addDaysToDateStr(plan.startDate, -1));
-      await before.goto(URL, { waitUntil: "networkidle" });
+      await before.goto(APP, { waitUntil: "networkidle" });
       await before.waitForSelector("#dday");
       assert(
         (await before.textContent("#today-task")).trim() === plan.preStart,
@@ -3246,7 +3249,7 @@ async function main() {
 
       const after = await browser.newPage({ viewport: PHONE });
       await withFixedDate(after, addDaysToDateStr(plan.examDate, 1));
-      await after.goto(URL, { waitUntil: "networkidle" });
+      await after.goto(APP, { waitUntil: "networkidle" });
       await after.waitForSelector("#dday");
       assert(!(await after.isVisible("#today-task")), "after the exam the top line is gone, not blank-but-boxed");
       await after.close();
@@ -3265,7 +3268,7 @@ async function main() {
     for (const c of cases) {
       const page = await browser.newPage();
       await withFixedDate(page, c.date);
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.waitForSelector("#dday");
       const task = (await page.textContent("#today-task")).trim();
       const dday = await page.textContent("#dday");
@@ -3284,7 +3287,7 @@ async function main() {
     ]) {
       const page = await browser.newPage();
       await withFixedDate(page, date);
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.waitForSelector("#dday");
       const reg = (await page.isVisible("#exam-reg")) ? (await page.textContent("#exam-reg")).trim() : "";
       assert(want(reg), `${date}: registration line reads right (got "${reg}")`);
@@ -3300,7 +3303,7 @@ async function main() {
     // --- 문제 수 고르기 + 그만두기 (2026-12-20) ---
     {
       const page = await browser.newPage({ viewport: PHONE });
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       await page.click("#start-kanji");
       assert(await page.isVisible("#quiz-count") && !(await page.isVisible("#quiz-buttons")), "a subject opens the count picker in place of the subject list");
       assert(!(await page.isVisible("#quiz-play")), "tapping a subject alone does not start the round");
@@ -3338,7 +3341,7 @@ async function main() {
       const day = "2027-01-10";
       const page = await browser.newPage({ viewport: PHONE });
       await withFixedDate(page, day);
-      await page.goto(URL, { waitUntil: "networkidle" });
+      await page.goto(APP, { waitUntil: "networkidle" });
       // Leaving a count picker open on 쪽지 공부 must not blank the 암기 노트 tab
       // (the picker used to hide #cards-box from when both lived on one tab).
       await page.click('.quiz-type-btn[data-type="kanji"]');
@@ -3408,7 +3411,7 @@ async function main() {
         }));
       }, [dueWord, laterWord]);
       await withFixedDate(next, "2027-01-11");
-      await next.goto(URL, { waitUntil: "networkidle" });
+      await next.goto(APP, { waitUntil: "networkidle" });
       await next.click('.tab-btn[data-tab="cards"]');
       await next.waitForFunction(() => /복습/.test(document.getElementById("cards-status").textContent));
       const st2 = await next.textContent("#cards-status");
@@ -3422,6 +3425,136 @@ async function main() {
       await next.close();
     }
 
+
+    // --- 홈 · 일정 (2026-12-22) ---
+    {
+      const levels = JSON.parse(fs.readFileSync(path.join(ROOT, "data/levels.json"), "utf8"));
+      const schedule = JSON.parse(fs.readFileSync(path.join(ROOT, "data/schedule.json"), "utf8"));
+      const n3 = levels.find((l) => l.id === "n3");
+      // The plan runs back to back from its first day to the N3 exam, with no
+      // gap or overlap, and has a routine line for every weekday.
+      const ph = schedule.phases;
+      assert(ph.length >= 3 && ph.every((p) => p.start <= p.end && p.name && p.goals.length), "every study phase has dates, a name and goals");
+      for (let i = 1; i < ph.length; i++) {
+        const next = new Date(ph[i - 1].end + "T12:00:00");
+        next.setDate(next.getDate() + 1);
+        const want = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
+        assert(ph[i].start === want, `phase ${i + 1} starts the day after phase ${i} ends (${ph[i].start} vs ${want})`);
+      }
+      assert(ph[ph.length - 1].end === n3.examDate, "the last phase ends on the N3 exam day");
+      assert(schedule.routine.length === 7 && schedule.routine.every(Boolean), "the routine has a line for each weekday");
+
+      const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+      await withFixedDate(page, "2027-01-10");
+      await page.goto(URL, { waitUntil: "networkidle" });
+      assert(await page.isVisible("#tab-home"), "홈 is the tab that opens without a hash");
+      const tiles = await page.$$eval(".dday-tile", (els) => els.map((e) => e.textContent));
+      const days = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
+      assert(tiles[0].includes(`D-${days("2027-01-10", n3.examDate)}`), `the first tile counts down to the N3 exam (got "${tiles[0]}")`);
+      assert(tiles[1] && tiles[1].includes(`D-${days("2027-01-10", n3.registration.start)}`) && tiles[1].includes("접수 시작"),
+        `the second tile counts down to registration opening (got "${tiles[1]}")`);
+      const phaseText = await page.textContent("#home-phase");
+      assert(phaseText.includes(ph[0].name), `home shows the phase running today (got "${phaseText}")`);
+      assert((await page.textContent("#home-routine")).includes(schedule.routine[6]), "a Sunday shows the Sunday routine line");
+      const tilesFit = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      assert(tilesFit, "home has no horizontal scroll at 320px");
+
+      // Registration open: the tile switches to the closing date.
+      const open = await browser.newPage({ viewport: PHONE });
+      await withFixedDate(open, "2027-04-10");
+      await open.goto(URL, { waitUntil: "networkidle" });
+      const t2 = await open.$$eval(".dday-tile", (els) => els.map((e) => e.textContent));
+      assert(t2[1].includes("접수 마감") && t2[1].includes(`D-${days("2027-04-10", n3.registration.end)}`), `while open, the tile counts to the close (got "${t2[1]}")`);
+      await open.close();
+
+      // 일정: one card per level, and my own entries persist and delete.
+      await page.click('.tab-btn[data-tab="schedule"]');
+      await page.waitForFunction(() => document.querySelectorAll(".road-item").length > 0);
+      assert((await page.$$(".road-item")).length === levels.length, "the roadmap has one card per level");
+      const n4Card = await page.textContent(".road-item.done");
+      assert(n4Card.includes("N4") && n4Card.includes("응시 완료"), "a past exam is marked 응시 완료");
+      await page.fill("#my-schedule-date", "2027-02-03");
+      await page.fill("#my-schedule-text", "문법 3과까지");
+      await page.click("#my-schedule-form button[type=submit]");
+      assert((await page.textContent("#my-schedule-list")).includes("문법 3과까지"), "an added entry is listed");
+      await page.click('.tab-btn[data-tab="home"]');
+      await page.waitForFunction(() => /문법 3과까지/.test(document.getElementById("home-upcoming").textContent));
+      await page.reload({ waitUntil: "networkidle" });
+      await page.click('.tab-btn[data-tab="schedule"]');
+      await page.waitForFunction(() => /문법 3과까지/.test(document.getElementById("my-schedule-list").textContent));
+      await page.click(".my-del");
+      assert(!(await page.textContent("#my-schedule-list")).includes("문법 3과까지"), "삭제 removes the entry");
+      assert(page.url().endsWith("#schedule"), "the open tab is in the URL hash");
+      await page.close();
+    }
+
+    // --- N3 모의고사 제1회 (2026-12-22, 창작 회차) ---
+    {
+      const round = JSON.parse(fs.readFileSync(path.join(ROOT, "data/n3/mock/1.json"), "utf8"));
+      const page = await browser.newPage({ viewport: PHONE });
+      await page.goto(`${URL}/#exam`, { waitUntil: "networkidle" });
+      await page.click('.exam-set-btn[data-set="n3-1"]');
+      assert((await page.textContent("#exam-title")).includes("N3 모의고사 제1회"), "the N3 round can be picked");
+      const built = await page.evaluate(async () => {
+        const set = EXAM_SETS.find((s) => s.id === "n3-1");
+        const out = {};
+        for (const spec of set.spec) {
+          const { questions } = await buildExamSection(spec.id, set);
+          out[spec.id] = {
+            spec: spec.mondai.map((m) => ({ n: m.n, count: m.count })),
+            minutes: spec.minutes,
+            qs: questions.map((q) => ({ n: q.mondai.n, choices: q.choices, answer: q.answer, note: q.note,
+              prompt: q.prompt, target: q.target, audio: !!q.audioChoices, speech: q.speech })),
+          };
+        }
+        return out;
+      });
+      const total = Object.values(built).reduce((a, s) => a + s.qs.length, 0);
+      assert(total === 102, `N3 is 102 questions over three papers (got ${total})`);
+      assert(built.moji.minutes === 30 && built.bunpou.minutes === 70 && built.choukai.minutes === 40, "N3 timetable is 30/70/40");
+      for (const [id, s] of Object.entries(built)) {
+        for (const m of s.spec) {
+          const got = s.qs.filter((q) => q.n === m.n).length;
+          assert(got === m.count, `N3 ${id} 問題${m.n} has its official ${m.count} questions (got ${got})`);
+        }
+        s.qs.forEach((q, i) => {
+          const where = `N3 ${id} #${i + 1}`;
+          assert(q.choices.includes(q.answer), `${where}: the answer is one of the choices`);
+          assert(new Set(q.choices).size === q.choices.length, `${where}: no repeated choice`);
+          assert(q.choices.length === (q.audio && id === "choukai" && q.n >= 4 ? 3 : 4), `${where}: ${q.choices.length} choices`);
+          assert(q.note && q.note.length >= 30, `${where}: the review note explains the answer`);
+          if (q.target) assert(q.prompt.split(q.target).length === 2, `${where}: the underlined word appears exactly once`);
+          if (q.speech) assert(!/[A-Za-z]/.test(q.speech), `${where}: no Latin letters in a spoken line`);
+        });
+      }
+      // ★ items rebuild into one sentence, and its star points inside the parts.
+      for (const o of round.bunpou["2"]) {
+        assert(Number.isInteger(o.star) && o.star >= 0 && o.star < o.ordered.length, "★ index is 0-based and in range");
+        assert(new Set(o.ordered).size === 4, "★ parts are four distinct pieces");
+      }
+      assert(!JSON.stringify(round).includes("々"), "no 々 (outside the app's kanji range)");
+
+      // Spoken choices show only their numbers while sitting.
+      await page.evaluate(() => startExamSection("choukai"));
+      await page.evaluate(() => { exam.index = exam.questions.findIndex((q) => q.audioChoices); renderExamQuestion(); });
+      const labels = await page.$$eval("#exam-body .exam-choice", (els) => els.map((e) => e.textContent.trim()));
+      assert(labels.every((t) => /^\d$/.test(t)), `spoken choices are numbers only on the sheet (got ${JSON.stringify(labels)})`);
+
+      // Scoring: 문법 counts toward 언어지식, 독해 toward its own block.
+      const scored = await page.evaluate(async () => {
+        await startExamSection("bunpou");
+        exam.answers = exam.questions.map((q) => (q.mondai.n <= 3 ? q.answer : q.choices.find((c) => c !== q.answer)));
+        submitExam();
+        return examBlockScore(examStore());
+      });
+      const gengo = scored.find((b) => b.id === "gengo");
+      const dokkai = scored.find((b) => b.id === "dokkai");
+      assert(gengo.correct === 23 && gengo.total === 58 && gengo.score === Math.round((23 / 58) * 60), `문법 23 right count toward 언어지식 (got ${JSON.stringify(gengo)})`);
+      assert(dokkai.correct === 0 && dokkai.total === 16 && dokkai.complete, `독해 is scored separately (got ${JSON.stringify(dokkai)})`);
+      const n4 = await page.evaluate(() => localStorage.getItem("jlpt_exam_n4"));
+      assert(n4 === null, "an N3 sitting never writes the N4 record");
+      await page.close();
+    }
     console.log("\nAll smoke checks passed.");
   } finally {
     await browser.close();
