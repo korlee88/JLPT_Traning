@@ -657,7 +657,7 @@
     if (!list.length) return '<div class="card muted small">아직 응시 기록이 없습니다.</div>';
     return '<div class="card"><table class="tbl"><thead><tr><th>날짜</th><th>급수</th><th>점수</th><th>시간</th></tr></thead><tbody>' +
       list.map(function (m) {
-        return "<tr><td>" + m.day.slice(5).replace("-", "/") + "</td><td>" + C.LEVEL_LABEL[m.level] + "</td><td>" + m.correct + "/" + m.total + " (" + m.pct + "%)</td><td>" +
+        return "<tr><td>" + h(String(m.day).slice(5).replace("-", "/")) + "</td><td>" + h(C.LEVEL_LABEL[m.level] || "") + "</td><td>" + (+m.correct || 0) + "/" + (+m.total || 0) + " (" + (+m.pct || 0) + "%)</td><td>" +
           Math.round(m.secs / 60) + "분</td></tr>";
       }).join("") + "</tbody></table></div>";
   }

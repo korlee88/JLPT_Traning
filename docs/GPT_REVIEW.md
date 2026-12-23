@@ -8,36 +8,39 @@
 
 작업 브랜치: `feat/pwa-multilevel` → PR 대상 `main`. **main 병합 = GitHub Pages 공개 배포**이므로 병합은 사용자가 결정한다(병합하지 말 것).
 
-## 1. 지금 바로 할 일 (순서대로)
+## 1. 지금 상태와 남은 일
 
-### 1-1. 끝낸 디자인 작업을 PR로 올리기 (최우선)
+### 1-0. 2026-12-23~24 밤에 GPT(Codex CLI)가 한 일
 
-2026-12-23 밤 기준 GitHub `main`은 #89 그대로이고 열린 PR이 없다. 즉 **`prompts/gpt-design.md`로 한 `style.css` 작업이 아직 원격에 없다.**
+Claude가 `codex exec`로 git worktree에서 GPT를 돌려 작업을 나눴다. 결과는 Claude가 `node test/pwa-validate.js`로 검사하고 표본을 읽어 본 뒤 이 브랜치에 커밋했다.
+
+| 작업 | 상태 |
+|---|---|
+| N3 확충 (단어 300·문법 60·지문 12) | ✅ 반영 (`655a871`) |
+| N2 확충 (단어 250·문법 50·지문 10) | ✅ 반영 (`655a871`) |
+| N5·N4 정확성 검수 (정답이 될 수 있던 오답 교체, 해설 재작성) | ✅ 반영 (`655a871`) |
+| N1 확충 (목표 단어 200·문법 45·지문 10) | PR 본문의 최종 수치를 따른다 |
+| N5·N4 문법·독해 추가 (목표 문법 70·지문 16) | PR 본문의 최종 수치를 따른다 |
+| `pwa/` 코드 리뷰 | 지적 사항은 Claude가 반영. PR 본문 참고 |
+
+### 1-1. 끝낸 디자인 작업을 PR로 올리기 (Codex 데스크톱 쪽)
+
+2026-12-23 밤 기준 GitHub `main`은 #89 그대로이고 열린 PR이 없었다. 즉 **`prompts/gpt-design.md`로 한 `style.css` 작업이 아직 원격에 없다.** 이 작업은 루트 개인용 앱의 것이며 `pwa/`와 무관하다.
 
 1. `main`에서 브랜치 `gpt/design-style`을 만들어 커밋한다(`main`에 직접 push 금지).
 2. `npm install` 후 `npm test` — 전부 통과해야 한다. 실패하면 `style.css`를 고쳐 맞춘다(테스트를 고치지 않는다).
 3. `main`으로 PR을 연다. 본문에 320px·390px 캡처와 `npm test` 결과 마지막 줄을 붙인다.
 4. `HANDOFF.md` §6에 로그를 남긴다(`AGENTS.md` §4 형식).
 
-### 1-2. N3·N2·N1 문항 확충 (`pwa/data/n3.json`, `n2.json`, `n1.json`)
+### 1-2. 문항을 더 늘릴 때
 
-Claude는 이 세 파일을 **더 이상 건드리지 않는다.** 충돌 걱정 없이 작업해도 된다(N5·N4 파일은 Claude 담당).
-
-- 브랜치: `feat/pwa-multilevel`에서 `gpt/pwa-content`를 만들고, PR 대상은 **`feat/pwa-multilevel`** (main 아님).
-- 목표 분량 (현재 → 목표)
-
-| 급수 | 단어 | 문법 | 독해 지문 |
-|---|---|---|---|
-| N3 | 128 → 300 | 31 → 60 | 5 → 12 |
-| N2 | 104 → 250 | 26 → 50 | 4 → 10 |
-| N1 | 80 → 200 | 21 → 45 | 4 → 10 |
-
-- 형식은 기존 항목을 그대로 따른다.
+- 브랜치: `feat/pwa-multilevel`에서 `gpt/pwa-content-*`를 만들고, PR 대상은 **`feat/pwa-multilevel`**(main 아님). 이 PR이 병합된 뒤라면 `main`.
+- 다음 목표: 판매 전 최소 N3 단어 600·문법 100, N2·N1도 그에 맞춰. 형식은 기존 항목을 그대로 따른다.
   - `vocab`: `["단어","읽기(가나)","한국어 뜻","품사"]`, 품사는 `n v a na adv x k` 중 하나.
   - `grammar`: `{id, p(문법 항목명), q(빈칸 ＿＿ 정확히 1개), c[4], a(정답 인덱스), ko(번역), ex(해설 40자 이상)}`. 정답은 `c[0]`에 두고 `a:0`으로 써도 된다(앱이 섞는다).
   - `reading`: `{id, title, text, ko, qs:[{q, c[4], a, ko, ex}]}`.
-  - N3 이상은 후리가나를 넣지 않는다(실제 시험과 같게).
-- 검사: `node test/pwa-validate.js n3 n2 n1` 이 `OK`여야 한다. `node test/pwa-core.js`도 통과해야 한다.
+  - N5·N4는 모든 한자에 `{漢字|かな}` 후리가나, N3 이상은 후리가나를 넣지 않는다(실제 시험과 같게).
+- 검사: `node test/pwa-validate.js` 가 `OK`, `node test/pwa-core.js`도 통과. 문항을 늘리면 `pwa/sw.js`의 `VERSION`을 올린다.
 
 **반드시 지킬 것 (판매용이라 기존 규칙보다 엄격하다)**
 
