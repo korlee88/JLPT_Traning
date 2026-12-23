@@ -22,6 +22,8 @@ function launchOpts() {
   const opts = { args: ["--no-sandbox"] };
   if (fs.existsSync(CLOUD_CHROMIUM)) opts.executablePath = CLOUD_CHROMIUM;
   else if (fs.existsSync("/usr/bin/chromium")) opts.executablePath = "/usr/bin/chromium";
+  // Windows PC에는 Playwright 전용 Chromium이 없을 수 있다: 설치된 Edge로 돌린다.
+  else if (process.platform === "win32") opts.channel = "msedge";
   return opts;
 }
 
@@ -153,7 +155,10 @@ function startServer() {
     const server = spawn("python3", ["-m", "http.server", String(PORT)], { cwd: ROOT });
     server.on("error", reject);
     const check = setInterval(() => {
+      // 본문까지 읽는다: Node 24는 읽지 않은 응답 본문이 남은 채 연결이 닫히면
+      // undici 내부 assert로 프로세스가 죽는다(python http.server는 응답 후 연결을 닫는다).
       fetch(URL)
+        .then((r) => r.arrayBuffer())
         .then(() => {
           clearInterval(check);
           resolve(server);
@@ -291,11 +296,21 @@ async function main() {
           if (i === 0 && onFirstQuestion) await onFirstQuestion();
           await page.locator("#quiz-choices .choice-btn").first().click();
           if (i === 0 && onFirstAnswer) await onFirstAnswer();
+          // 강사형 피드백: 답하면 다음 복습 안내가 보인다
+          if (i === 0) {
+            const nr = await page.textContent("#quiz-next-review");
+            assert(/다음 복습: (오늘 다시|내일|\d+일 뒤)/.test(nr), `${startButtonId}: 다음 복습 안내 (got "${nr}")`);
+          }
           await page.click("#quiz-next");
         }
         await page.waitForSelector("#quiz-result:not([hidden])");
         const scoreText = await page.textContent("#quiz-score");
         assert(new RegExp(`\\d+ / ${total}`).test(scoreText), `${startButtonId} quiz reaches a score screen (got "${scoreText}")`);
+        // 틀린 문제 다시 보기: 틀린 수만큼 '내 답 → 정답' 줄이 있다
+        const got = Number(scoreText.split("/")[0].trim());
+        const rows = await page.locator("#quiz-review-list li").count();
+        assert(rows === total - got, `${startButtonId}: 틀린 문제 다시 보기 ${total - got}줄 (got ${rows})`);
+        if (rows) assert(/내 답 .+ → 정답 /.test(await page.textContent("#quiz-review-list li")), `${startButtonId}: 내 답 → 정답 형식`);
         await page.click("#quiz-retry");
         assert(await page.isVisible("#quiz-start"), `${startButtonId}: retry returns to quiz list screen`);
 

@@ -141,6 +141,7 @@
           <p id="quiz-hint" class="quiz-hint"></p>
           <!-- 독해 only: the question in Korean, under the Japanese one. -->
           <p id="quiz-hint-ko" class="quiz-hint-ko" hidden></p>
+          <p id="quiz-next-review" class="quiz-hint-ko" hidden></p>
           <div id="quiz-choices" class="quiz-choices" lang="ja"></div>
           <button id="quiz-say" class="btn" hidden>🔊 발음 듣기</button>
           <p id="quiz-note" class="quiz-note" hidden lang="ja"></p>
@@ -149,6 +150,11 @@
         </div>
         <div id="quiz-result" hidden>
           <p id="quiz-score"></p>
+          <!-- 틀린 문제를 '내 답 → 정답'으로 다시 보여 준다 (강사형 피드백, 2026-12-24) -->
+          <div id="quiz-review" hidden>
+            <p>틀린 문제 다시 보기</p>
+            <ul id="quiz-review-list" class="wrong-list"></ul>
+          </div>
           <button id="quiz-retry" class="btn">쪽지 공부 목록으로</button>
         </div>
       </div>

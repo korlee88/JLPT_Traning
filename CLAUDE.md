@@ -368,6 +368,15 @@ Invariants `listening.json` must keep (checked when the file is edited, and part
 
 디자인 개편(듀오링고처럼 밝은 느낌)은 GPT에게 맡긴다. 지시서는 `prompts/gpt-design.md`다. GPT는 `style.css`만 바꾸고, 위에서 테스트로 지키는 제약(글자 크기 최소값, `[hidden]` 함정, 탭 두 줄, 다음 버튼이 화면 안에 보임, 획순 규칙)을 지킨다. 결과를 받으면 테스트를 돌리고 320px·390px 화면을 캡처해 확인한 뒤 배포한다.
 
+## 2026-12-24 강사형 피드백 (쪽지 공부)
+
+사용자 요청: "JLPT 일타강사이자 앱 사장님… 수강자가 잘 이해하고 받아들일 수 있는 방법을 항상 고민"하고, 판매용 `pwa/`에 먼저 넣은 것을 웹페이지에도 반영하라. 두 가지를 옮겼다. `style.css`는 Codex 영역이라 건드리지 않고 기존 클래스(`.quiz-hint-ko`, `.wrong-list`)를 썼다.
+
+- **답한 직후 다음 복습 안내** (`#quiz-next-review`, `showNextReview`). 방금 기록된 Leitner 항목의 `due`로 `오늘 다시 / 내일 / N일 뒤`와 이유를 한 줄로 보여 준다. 틀려도 다시 기회가 온다는 걸 알아야 반복을 믿는다. 새 문제마다 `renderQuestion`이 숨긴다.
+- **라운드 끝 '틀린 문제 다시 보기'** (`#quiz-review`, `renderRoundReview`). `selectAnswer`가 틀린 문제의 문제 글(60자까지)·내 답·정답을 `quiz.misses`에 모으고, 결과 화면에 `내 답 → 정답` 줄로 보여 준다. 무엇과 헷갈렸는지가 다음에 같은 실수를 막는다. 다 맞히면 숨긴다.
+- 테스트: 각 과목 첫 답에서 다음 복습 문구, 결과 화면에서 틀린 수만큼의 줄과 형식을 확인한다.
+- **테스트 환경 두 가지 수정(Windows·Node 24).** 서버 대기 `fetch`가 응답 본문을 읽지 않으면 Node 24의 undici가 연결 종료 때 내부 assert로 죽는다. 그래서 본문을 읽는다. Playwright 전용 Chromium이 없는 Windows에서는 설치된 Edge(`channel: "msedge"`)로 돌린다. 또 Windows에서 `python3`은 런처라 `server.kill()`이 실제 서버 프로세스를 못 끄고 8123 포트에 남을 수 있다. "server did not come up"이 나오면 남은 `python -m http.server 8123`부터 확인한다.
+
 ## 한자 쓰기 연습 (the ✍️ button on the 한자 기초 tab)
 
 Asked for on 2026-10-23 ("한자를 내가 쓰는 그런것도 가능할까?"). **Say the honest thing first, and the screen does: JLPT is multiple choice, so handwriting is never tested.** This is here because writing a character is a different and stronger kind of recall than picking it off a list, and "반복해서 봐도 잘 안 외워진다" has come up twice. Don't let it drift into claiming exam value it doesn't have.
