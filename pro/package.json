@@ -1,0 +1,17 @@
+{
+  "name": "jlpt-daily",
+  "version": "0.9.0",
+  "private": true,
+  "type": "module",
+  "description": "JLPT Daily — sellable PWA build (static, no bundler)",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "build:content": "node tools/build-content.mjs",
+    "test": "node --test test/logic.test.mjs",
+    "smoke": "node test/dom-smoke.mjs",
+    "check": "npm run build:content && npm test && npm run smoke"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.0"
+  }
+}

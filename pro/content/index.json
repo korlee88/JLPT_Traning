@@ -1,0 +1,29 @@
+[
+ {
+  "level": "n5",
+  "label": "N5",
+  "cards": 141,
+  "kanji": 98,
+  "questions": 328,
+  "passages": 6,
+  "mocks": 1
+ },
+ {
+  "level": "n4",
+  "label": "N4",
+  "cards": 646,
+  "kanji": 105,
+  "questions": 1940,
+  "passages": 132,
+  "mocks": 1
+ },
+ {
+  "level": "n3",
+  "label": "N3",
+  "cards": 0,
+  "kanji": 0,
+  "questions": 102,
+  "passages": 9,
+  "mocks": 1
+ }
+]
