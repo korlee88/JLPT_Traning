@@ -1,0 +1,129 @@
+// pwa/core.js 단위 테스트 (브라우저 없이). 사용: node test/pwa-core.js
+const assert = require("assert");
+const C = require("../pwa/core.js");
+let n = 0;
+function t(name, fn) { fn(); n++; console.log("✓ " + name); }
+
+t("dayKey는 로컬 날짜를 쓴다 (UTC로 밀리지 않음)", () => {
+  assert.strictEqual(C.dayKey(new Date(2026, 0, 1, 0, 30)), "2026-01-01");
+  assert.strictEqual(C.addDays("2026-12-31", 1), "2027-01-01");
+  assert.strictEqual(C.addDays("2028-03-01", -1), "2028-02-29");
+  assert.strictEqual(C.daysBetween("2026-12-23", "2027-01-02"), 10);
+});
+
+t("SRS: 정답이면 1 → 3 → ×ease, 오답이면 당일 재출제", () => {
+  const d = "2026-12-23";
+  let c = C.gradeCard(null, true, d);
+  assert.strictEqual(c.i, 1); assert.strictEqual(c.d, "2026-12-24");
+  c = C.gradeCard(c, true, "2026-12-24");
+  assert.strictEqual(c.i, 3);
+  c = C.gradeCard(c, true, "2026-12-27");
+  assert.ok(c.i >= 7 && c.i <= 9, "세 번째 간격 " + c.i);
+  const e = c.e;
+  c = C.gradeCard(c, false, "2027-01-05");
+  assert.strictEqual(c.i, 0); assert.strictEqual(c.d, "2027-01-05"); assert.strictEqual(c.l, 1);
+  assert.ok(c.e < e && c.e >= 1.3);
+  assert.ok(C.isDue(c, "2027-01-05"));
+  let x = { i: 300, e: 3, n: 9, l: 0, d: d, s: d };
+  assert.strictEqual(C.gradeCard(x, true, d).i, 365, "간격 상한 365일");
+  for (let k = 0; k < 20; k++) x = C.gradeCard(x, false, d);
+  assert.strictEqual(x.e, 1.3, "ease 하한 1.3");
+});
+
+t("후리가나 표기 변환", () => {
+  const s = "{今日|きょう}は{雨|あめ}です";
+  assert.strictEqual(C.plain(s), "今日は雨です");
+  assert.strictEqual(C.kanaOf(s), "きょうはあめです");
+  assert.strictEqual(C.rubyHtml(s, true), "<ruby>今日<rt>きょう</rt></ruby>は<ruby>雨<rt>あめ</rt></ruby>です");
+  assert.strictEqual(C.rubyHtml(s, false), "今日は雨です");
+  assert.strictEqual(C.rubyHtml("<b>", true), "&lt;b&gt;");
+});
+
+t("읽기 오답은 인쇄된 오쿠리가나·접두 가나를 바꾸지 않는다", () => {
+  for (const [w, r] of [["食べる", "たべる"], ["お茶", "おちゃ"], ["始まる", "はじまる"], ["勉強する", "べんきょうする"]]) {
+    const pre = (w.match(/^[ぁ-ゖ]+/) || [""])[0], suf = (w.match(/[ぁ-ゖ]+$/) || [""])[0];
+    for (const v of C.wordReadingVariants(w, r)) {
+      assert.ok(v.startsWith(pre) && v.endsWith(suf), `${w}: ${v}`);
+      assert.notStrictEqual(v, r);
+    }
+  }
+  assert.ok(C.wordReadingVariants("学校", "がっこう").includes("がこう"), "촉음 탈락형");
+  assert.ok(C.wordReadingVariants("学校", "がっこう").includes("がっこ"), "장음 탈락형");
+});
+
+const levels = C.LEVELS.map((l) => [l, require(`../pwa/data/${l}.json`)]);
+
+t("모든 급수: 모든 단어·모드에서 선택지 4개, 중복 없음, 정답 1개", () => {
+  for (const [l, d] of levels) {
+    const rng = C.rngFrom(42);
+    for (const v of d.vocab) for (const m of C.vocabModes(v)) {
+      for (let k = 0; k < 3; k++) {
+        const q = C.buildVocabQuestion(l, v, d.vocab, m, rng);
+        assert.strictEqual(q.choices.length, 4, `${l} ${v[0]} ${m}`);
+        assert.strictEqual(new Set(q.choices).size, 4, `${l} ${v[0]} ${m} 중복: ${q.choices}`);
+        assert.ok(q.answer >= 0);
+        if (m === "reading") assert.strictEqual(q.choices.filter((c) => c === v[1]).length, 1);
+      }
+    }
+  }
+});
+
+t("문법·독해: 섞어도 정답이 따라간다", () => {
+  for (const [l, d] of levels) {
+    const rng = C.rngFrom(3);
+    for (const g of d.grammar) {
+      const q = C.buildGrammarQuestion(l, g, rng);
+      assert.strictEqual(q.choices[q.answer], g.c[g.a], `${l} ${g.id}`);
+    }
+    for (const r of d.reading) C.buildReadingQuestions(l, r, rng).forEach((q, qi) => {
+      assert.strictEqual(q.choices[q.answer], r.qs[qi].c[r.qs[qi].a], `${l} ${r.id}`);
+    });
+  }
+});
+
+t("정답 위치가 고르게 섞인다 (편향 없음)", () => {
+  const [, d] = levels[0], rng = C.rngFrom(11), pos = [0, 0, 0, 0];
+  for (let k = 0; k < 4000; k++) pos[C.buildGrammarQuestion("n5", d.grammar[k % d.grammar.length], rng).answer]++;
+  pos.forEach((p) => assert.ok(p > 850 && p < 1150, "위치 분포 " + pos));
+});
+
+t("오늘의 학습 큐: 복습 먼저, 새 항목은 한도까지, 단어 3 : 문법 1", () => {
+  const [, d] = levels[0];
+  const today = "2026-12-23";
+  const cards = {};
+  cards[C.vocabId("n5", d.vocab[5])] = { i: 3, e: 2.5, n: 2, l: 0, d: "2026-12-20", s: "2026-12-10" };
+  cards[C.vocabId("n5", d.vocab[6])] = { i: 3, e: 2.5, n: 2, l: 0, d: "2026-12-30", s: "2026-12-10" };
+  const q = C.dailyQueue("n5", d, cards, today, 8);
+  assert.strictEqual(q.dueCount, 1);
+  assert.strictEqual(q.fresh.length, 8);
+  assert.deepStrictEqual(q.fresh.map((e) => e.type).slice(0, 4), ["vocab", "vocab", "vocab", "grammar"]);
+  assert.ok(!q.fresh.some((e) => e.id === C.vocabId("n5", d.vocab[6])), "아직 기한 전인 카드는 새 항목으로도 안 나온다");
+  assert.strictEqual(C.dailyQueue("n5", d, cards, today, 0).fresh.length, 0);
+});
+
+t("모의고사: 구성 수와 채점", () => {
+  for (const [l, d] of levels) {
+    const m = C.buildMock(l, d, C.rngFrom(5));
+    const bp = C.MOCK[l];
+    const cnt = (s) => m.questions.filter((q) => q.section === s).length;
+    assert.strictEqual(cnt("vocab"), bp.vocab, l);
+    assert.strictEqual(cnt("grammar"), bp.grammar, l);
+    assert.ok(cnt("reading") >= bp.reading, l);
+    const ids = m.questions.map((q) => q.id);
+    assert.strictEqual(new Set(ids).size, ids.length, l + " 문항 중복");
+    const all = C.scoreMock(m.questions, m.questions.map((q) => q.answer));
+    assert.strictEqual(all.pct, 100);
+    const none = C.scoreMock(m.questions, m.questions.map(() => -1));
+    assert.strictEqual(none.correct, 0);
+  }
+});
+
+t("연속 학습일: 오늘 안 했으면 어제부터 센다", () => {
+  const daily = { "2026-12-20": { a: 3 }, "2026-12-21": { a: 5 }, "2026-12-22": { a: 1 } };
+  assert.strictEqual(C.streak(daily, "2026-12-23"), 3);
+  daily["2026-12-23"] = { a: 2 };
+  assert.strictEqual(C.streak(daily, "2026-12-23"), 4);
+  assert.strictEqual(C.streak({ "2026-12-20": { a: 3 } }, "2026-12-23"), 0);
+});
+
+console.log(`\npwa-core: ${n}개 통과`);

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4353d6"/>
+      <stop offset="1" stop-color="#8a4fc9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#g)"/>
+  <!-- 계단(스텝) -->
+  <path d="M112 384h96v-72h96v-72h96v-72" fill="none" stroke="#fff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>
+  <!-- 벚꽃 한 송이 -->
+  <g transform="translate(372 150)" fill="#ffd1dc">
+    <circle r="22" cy="-30"/><circle r="22" cx="28.5" cy="-9"/><circle r="22" cx="17.6" cy="24"/>
+    <circle r="22" cx="-17.6" cy="24"/><circle r="22" cx="-28.5" cy="-9"/>
+    <circle r="12" fill="#e8577c"/>
+  </g>
+</svg>
