@@ -44,7 +44,11 @@ async function nextButtonOnScreen(page) {
 // Subjects open a count picker first (2026-12-20); this taps the subject and
 // then its highlighted count, which on a fresh page is the type's default.
 async function startSubject(page, selector) {
-  await page.click(selector);
+  // 용법·문법·독해·청해 left the 쪽지 공부 menu on 2026-12-23, but their quiz
+  // engine still runs (오답 노트 drills reach 문법·독해 missed on the 모의고사),
+  // so tests open its count picker directly.
+  if (await page.$(selector)) await page.click(selector);
+  else await page.evaluate((t) => showCountPicker(t), selector.replace("#start-", ""));
   await page.click("#quiz-count .count-btn.preferred");
 }
 
@@ -242,6 +246,9 @@ async function main() {
         () => new Set([...document.querySelectorAll(".tab-btn")].map((b) => b.getBoundingClientRect().top)).size
       );
       assert(rows === 2, `the six tabs sit in two rows of three on a phone (${rows} rows)`);
+      const subjects = await page.$$eval(".quiz-type-btn", (els) => els.map((e) => e.dataset.type));
+      assert(subjects.join(",") === "hiragana,katakana,loanword,kanji,vocab,synonym",
+        `쪽지 공부 menu ends at 유의어 (got ${subjects.join(",")})`);
       assert(await page.isVisible("#quiz-start"), "#quiz opens the 쪽지 공부 tab");
       const topLine = (await page.textContent("#today-task")).trim();
       assert(topLine.length > 0, "the topbar still says what to do today");
@@ -292,6 +299,7 @@ async function main() {
         await page.click("#quiz-retry");
         assert(await page.isVisible("#quiz-start"), `${startButtonId}: retry returns to quiz list screen`);
 
+        if (!(await page.$(startButtonId))) return; // not on the menu any more
         const btnText = await page.textContent(startButtonId);
         const btnClass = await page.getAttribute(startButtonId, "class");
         assert(btnText.startsWith("✓") && new RegExp(`\\(\\d+/${total}\\)`).test(btnText), `${startButtonId}: shows today's completion badge (got "${btnText}")`);
@@ -1752,10 +1760,14 @@ async function main() {
       assert(trace.advance === "혼자 써보기 ▸", `the copying pass leads to the blind one (${trace.advance})`);
       assert(!trace.check, "확인 is still not offered");
 
+      // Re-measure: clicking 다음 단계 can scroll the page, and a box taken in
+      // the stroke-order pass would then aim the drags at the old position.
+      await page.locator("#write-canvas").scrollIntoViewIfNeeded();
+      const pad = await page.locator("#write-canvas").boundingBox();
       for (const [x1, y1, x2, y2] of [[0.3, 0.3, 0.7, 0.4], [0.5, 0.2, 0.5, 0.8]]) {
-        await page.mouse.move(box.x + box.width * x1, box.y + box.height * y1);
+        await page.mouse.move(pad.x + pad.width * x1, pad.y + pad.height * y1);
         await page.mouse.down();
-        await page.mouse.move(box.x + box.width * x2, box.y + box.height * y2, { steps: 10 });
+        await page.mouse.move(pad.x + pad.width * x2, pad.y + pad.height * y2, { steps: 10 });
         await page.mouse.up();
       }
       const inked = await page.evaluate(() => {
@@ -3324,8 +3336,8 @@ async function main() {
       assert((await page.textContent("#quiz-count .count-btn.preferred")).trim() === "20문제", "the picker remembers the count last chosen for that subject");
       await page.click("#quiz-count-cancel");
       assert(await page.isVisible("#quiz-buttons") && !(await page.isVisible("#quiz-count")), "취소 brings the subject list back");
-      await page.click("#start-grammar");
-      assert((await page.textContent("#quiz-count .count-btn.preferred")).trim() === "5문제", "the remembered count is per subject");
+      await page.click("#start-vocab");
+      assert((await page.textContent("#quiz-count .count-btn.preferred")).trim() === "10문제", "the remembered count is per subject");
       await page.close();
     }
 
