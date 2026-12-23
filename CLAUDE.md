@@ -362,6 +362,12 @@ Invariants `listening.json` must keep (checked when the file is edited, and part
 - 테스트는 102문항, 시험 시간 30/70/40분, もんだい별 문항 수, 정답이 선택지 안에 있는지, 선택지 중복, 해설 길이, ★ 인덱스, `々`와 알파벳이 없는지, 음성 선택지가 번호만 보이는지, 문법이 언어지식에 들어가는지, N3 응시가 N4 기록을 건드리지 않는지 확인한다. 작성 중 테스트가 `次々`를 잡아내 문장을 고쳤다.
 - 제2회부터는 `prompts/gpt-n3-mock.md`로 GPT에게 맡길 수 있다. 사용자 목표는 10회분("5년치")이다. 새 회차는 `N3_ROUNDS`에 번호를 추가하면 고르기 칩이 생긴다.
 
+## 2026-12-23 쪽지 공부 메뉴 축소와 디자인 지시서
+
+사용자 요청: "쪽지 공부에 유의어까지만 두고 밑에는 지우자". 그래서 과목 버튼에서 용법·문법·독해·청해를 뺐다. 남은 과목은 히라가나, 가타카나, 외래어, 한자, 문맥규정, 유의어다. 퀴즈 엔진과 데이터 파일은 그대로 두었다. 이유는 두 가지다. 모의고사가 `grammar.json`/`reading.json`에서 문제를 뽑고, 모의고사에서 틀린 문법·독해 문제는 오답 노트의 `오답만 풀기`로 다시 그 엔진을 탄다. 버튼을 되살리려면 `index.html`에 한 줄씩만 넣으면 된다. 테스트의 `startSubject`는 메뉴에 버튼이 없으면 `showCountPicker(type)`을 직접 부른다. 메뉴가 유의어에서 끝나는지도 테스트로 확인한다.
+
+디자인 개편(듀오링고처럼 밝은 느낌)은 GPT에게 맡긴다. 지시서는 `prompts/gpt-design.md`다. GPT는 `style.css`만 바꾸고, 위에서 테스트로 지키는 제약(글자 크기 최소값, `[hidden]` 함정, 탭 두 줄, 다음 버튼이 화면 안에 보임, 획순 규칙)을 지킨다. 결과를 받으면 테스트를 돌리고 320px·390px 화면을 캡처해 확인한 뒤 배포한다.
+
 ## 한자 쓰기 연습 (the ✍️ button on the 한자 기초 tab)
 
 Asked for on 2026-10-23 ("한자를 내가 쓰는 그런것도 가능할까?"). **Say the honest thing first, and the screen does: JLPT is multiple choice, so handwriting is never tested.** This is here because writing a character is a different and stronger kind of recall than picking it off a list, and "반복해서 봐도 잘 안 외워진다" has come up twice. Don't let it drift into claiming exam value it doesn't have.
