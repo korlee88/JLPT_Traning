@@ -10,7 +10,9 @@
     n2: "중상급 · 신문·업무 수준의 글",
     n1: "상급 · 논리적인 글과 고급 표현"
   };
-  var KIND_LABEL = { vocab: "단어", grammar: "문법", reading: "독해" };
+  var KIND_LABEL = { vocab: "단어", ctx: "문맥", grammar: "문법", reading: "독해" };
+  var KINDS = ["vocab", "ctx", "grammar", "reading"];
+  function isFill(q) { return q.kind === "grammar" || q.kind === "ctx"; } // 빈칸 채우기 모양
   var MODE_LABEL = { reading: "읽기", meaning: "뜻", reverse: "표기", grammar: "문법", reading_q: "독해" };
 
   // ---------- 저장 ----------
@@ -154,7 +156,7 @@
       // 잊기 전 간격(p)은 남겨 두어, 내일 맞히면 처음부터가 아니라 그 일부로 돌아간다.
       S.cards[q.id].i = 1; S.cards[q.id].d = C.addDays(day, 1);
     }
-    if (!opts.noSrs && (q.kind === "vocab" || q.kind === "grammar")) {
+    if (!opts.noSrs && (q.kind === "vocab" || isFill(q))) {
       var isNew = !S.cards[q.id];
       S.cards[q.id] = C.gradeCard(S.cards[q.id], correct, day, { id: q.id, quality: C.qualityFromTime(q.kind, opts.ms) });
       if (isNew) d.nw[q.level] = (d.nw[q.level] || 0) + 1;
@@ -295,9 +297,9 @@
       var prog = C.levelProgress(level, data, S.cards);
       var streak = C.streak(S.daily, today());
       var goalPct = Math.min(100, pct(d.a, S.settings.goal));
-      var totalItems = data.vocab.length + data.grammar.length;
-      var mastered = prog.vocab.mastered + prog.grammar.mastered;
-      var learning = prog.vocab.learning + prog.grammar.learning;
+      var ctxN = (data.ctx || []).length;
+      var totalItems = data.vocab.length + data.grammar.length + ctxN;
+      var mastered = prog.vocab.mastered + prog.grammar.mastered + prog.ctx.mastered;
       var todo = q.due.length + q.fresh.length;
       var leechN = C.leeches(level, S.cards).length;
       var fc = C.forecast(level, S.cards, today(), 7);
@@ -326,6 +328,7 @@
         '<p class="section-title">앞으로 7일 복습량</p>' + forecastHtml(fc, 7) +
         '<p class="section-title">' + C.LEVEL_LABEL[level] + " 진도</p>" +
         '<div class="card">' + progressBlock("단어", prog.vocab, data.vocab.length) +
+          (ctxN ? '<div style="height:14px"></div>' + progressBlock("문맥 어휘", prog.ctx, ctxN) : "") +
           '<div style="height:14px"></div>' + progressBlock("문법", prog.grammar, data.grammar.length) +
           '<div class="legend"><span><i style="background:var(--ok)"></i>숙달(간격 21일+)</span><span><i style="background:var(--primary);opacity:.55"></i>학습 중</span><span><i style="background:var(--surface-2)"></i>아직 안 봄</span></div>' +
         "</div>" +
@@ -393,6 +396,7 @@
     var qs = [];
     data.vocab.forEach(function (v) { if (ids[C.vocabId(level, v)]) qs.push(C.buildVocabQuestion(level, v, data.vocab, "meaning")); });
     data.grammar.forEach(function (g) { if (ids[C.grammarId(level, g)]) qs.push(C.buildGrammarQuestion(level, g)); });
+    (data.ctx || []).forEach(function (x) { if (ids[C.ctxId(level, x)]) qs.push(C.buildCtxQuestion(level, x)); });
     runSession({ title: "약점 카드 집중", questions: C.shuffle(qs).slice(0, 20), requeueWrong: true, back: "#/home" });
   }
 
@@ -404,7 +408,7 @@
     $view.innerHTML = '<h1 class="page-title">연습 · ' + C.LEVEL_LABEL[level] + "</h1>" +
       '<div class="card stack">' +
         '<div class="lbl"><b>유형</b></div><div class="seg" id="pk">' +
-          seg("vocab", "단어", p.kind) + seg("grammar", "문법", p.kind) + seg("reading", "독해", p.kind) + "</div>" +
+          seg("vocab", "단어", p.kind) + seg("ctx", "문맥", p.kind) + seg("grammar", "문법", p.kind) + seg("reading", "독해", p.kind) + "</div>" +
         '<div id="mode-wrap"><div class="lbl" style="margin-top:6px"><b>단어 문제 형식</b></div><div class="seg" id="pm">' +
           seg("mix", "섞어서", p.mode) + seg("reading", "읽기", p.mode) + seg("meaning", "뜻", p.mode) + seg("reverse", "표기", p.mode) + "</div>" +
           '<p class="small muted" style="margin:6px 2px 0" id="mode-desc"></p></div>' +
@@ -461,6 +465,9 @@
         var mode = p.mode === "mix" ? C.pickVocabMode(v, S.cards[C.vocabId(level, v)]) : (modes.indexOf(p.mode) >= 0 ? p.mode : "meaning");
         qs.push(C.buildVocabQuestion(level, v, data.vocab, mode));
       });
+    } else if (p.kind === "ctx") {
+      var cpool = focus ? weakFirst(data.ctx || [], function (x) { return C.ctxId(level, x); }) : C.shuffle(data.ctx || []);
+      cpool.slice(0, p.count).forEach(function (x) { qs.push(C.buildCtxQuestion(level, x)); });
     } else if (p.kind === "grammar") {
       var gpool = focus ? weakFirst(data.grammar, function (g) { return C.grammarId(level, g); }) : C.shuffle(data.grammar);
       gpool.slice(0, p.count).forEach(function (g) { qs.push(C.buildGrammarQuestion(level, g)); });
@@ -472,7 +479,7 @@
   }
   function accuracyCard(level) {
     var st = S.stats[level] || {};
-    var rows = ["vocab", "grammar", "reading"].map(function (k) {
+    var rows = KINDS.map(function (k) {
       var s = st[k] || { a: 0, c: 0 };
       return "<tr><td>" + KIND_LABEL[k] + "</td><td>" + s.a + "</td><td>" + (s.a ? pct(s.c, s.a) + "%" : "—") + "</td></tr>";
     }).join("");
@@ -487,6 +494,7 @@
       return "뜻에 맞는 일본어를 고르세요.";
     }
     if (q.kind === "grammar") return "＿＿에 들어갈 가장 알맞은 것을 고르세요.";
+    if (q.kind === "ctx") return "＿＿에 들어갈 가장 알맞은 말을 고르세요.";
     return "글을 읽고 질문에 답하세요.";
   }
   function promptHtml(q, answered) {
@@ -494,7 +502,7 @@
       return '<div class="q-word ' + (q.promptLang === "ko" ? "ko" : "") + '" lang="' + q.promptLang + '">' + h(q.prompt) + "</div>" +
         '<div class="q-sub" id="q-sub">' + (answered ? revealLine(q) : "") + "</div>";
     }
-    if (q.kind === "grammar") {
+    if (isFill(q)) {
       var fill = answered ? '<span class="blank">' + ruby(q.choices[q.answer]) + "</span>" : '<span class="blank" aria-label="빈칸">　</span>';
       var parts = q.prompt.split("＿＿");
       return '<p class="q-sentence" lang="ja">' + ruby(parts[0]) + fill + ruby(parts[1] || "") + "</p>";
@@ -515,14 +523,14 @@
   }
   function speechFor(q) {
     if (q.kind === "vocab") return q.reveal.reading;
-    if (q.kind === "grammar") return C.kanaOf(q.prompt.replace("＿＿", q.choices[q.answer]));
+    if (isFill(q)) return C.kanaOf(q.prompt.replace("＿＿", q.choices[q.answer]));
     return "";
   }
   function feedbackHtml(q, correct) {
     var body = "";
     if (q.kind === "vocab") {
       body = '<div class="answer-line">' + revealLine(q) + "</div>";
-    } else if (q.kind === "grammar") {
+    } else if (isFill(q)) {
       body = '<div class="small"><span class="pill primary">' + h(q.point) + "</span></div>" +
         '<div class="ko-line">' + h(q.ko) + "</div>" + '<p class="ex">' + h(q.ex) + "</p>";
     } else {
@@ -661,7 +669,7 @@
     if (q.kind === "vocab") {
       head = '<span lang="ja">' + h(q.reveal.word) + "</span>";
       ans = '<span lang="ja">' + h(q.reveal.reading) + "</span> · " + h(q.reveal.meaning);
-    } else if (q.kind === "grammar") {
+    } else if (isFill(q)) {
       head = '<span lang="ja">' + ruby(q.prompt.replace("＿＿", "【" + q.choices[q.answer] + "】")) + "</span>";
       ans = h(q.ko);
     } else {
@@ -683,7 +691,7 @@
       var shown = items.filter(function (x) { return wrongFilter === "all" || x.q.kind === wrongFilter; });
       $view.innerHTML = '<h1 class="page-title">오답 노트 · ' + C.LEVEL_LABEL[level] + "</h1>" +
         '<div class="seg" id="wf">' + seg("all", "전체 " + items.length, wrongFilter) +
-          ["vocab", "grammar", "reading"].map(function (k) {
+          KINDS.map(function (k) {
             return seg(k, KIND_LABEL[k] + " " + items.filter(function (x) { return x.q.kind === k; }).length, wrongFilter);
           }).join("") + "</div>" +
         (shown.length
@@ -711,6 +719,8 @@
   function rebuildWrong(level, data) {
     var byGid = {}, byRid = {}, byV = {};
     data.grammar.forEach(function (g) { byGid[C.grammarId(level, g)] = g; });
+    var byC = {};
+    (data.ctx || []).forEach(function (x) { byC[C.ctxId(level, x)] = x; });
     data.reading.forEach(function (r) { r.qs.forEach(function (_, qi) { byRid[C.readingQId(level, r, qi)] = [r, qi]; }); });
     data.vocab.forEach(function (v) { byV[C.vocabId(level, v)] = v; });
     var out = [];
@@ -722,6 +732,7 @@
         var v = byV[id], modes = C.vocabModes(v);
         q = C.buildVocabQuestion(level, v, data.vocab, modes[Math.floor(Math.random() * modes.length)]);
       } else if (byGid[id]) q = C.buildGrammarQuestion(level, byGid[id]);
+      else if (byC[id]) q = C.buildCtxQuestion(level, byC[id]);
       else if (byRid[id]) q = C.buildReadingQuestions(level, byRid[id][0])[byRid[id][1]];
       if (!q) { delete S.wrong[id]; return; } // 데이터에서 사라진 문항
       out.push({ id: id, n: w.n, q: q });
@@ -763,10 +774,10 @@
         if (!d) return "";
         var p = C.levelProgress(l, d, S.cards), st = S.stats[l] || {};
         var a = 0, c = 0;
-        ["vocab", "grammar", "reading"].forEach(function (k) { if (st[k]) { a += st[k].a; c += st[k].c; } });
-        var tot = d.vocab.length + d.grammar.length;
-        return "<tr><td><b>" + C.LEVEL_LABEL[l] + "</b></td><td>" + (p.vocab.mastered + p.grammar.mastered) + "</td><td>" +
-          (p.vocab.learning + p.grammar.learning) + "</td><td>" + tot + "</td><td>" + (a ? pct(c, a) + "%" : "—") + "</td></tr>";
+        KINDS.forEach(function (k) { if (st[k]) { a += st[k].a; c += st[k].c; } });
+        var tot = d.vocab.length + d.grammar.length + (d.ctx || []).length;
+        return "<tr><td><b>" + C.LEVEL_LABEL[l] + "</b></td><td>" + (p.vocab.mastered + p.grammar.mastered + p.ctx.mastered) + "</td><td>" +
+          (p.vocab.learning + p.grammar.learning + p.ctx.learning) + "</td><td>" + tot + "</td><td>" + (a ? pct(c, a) + "%" : "—") + "</td></tr>";
       }).join("");
       document.getElementById("lv-table").innerHTML = '<table class="tbl"><thead><tr><th>급수</th><th>숙달</th><th>학습 중</th><th>전체</th><th>정답률</th></tr></thead><tbody>' + rows + "</tbody></table>" +
         '<p class="small muted" style="margin:8px 0 0">숙달 = 복습 간격이 21일 이상인 단어·문법</p>';

@@ -63,6 +63,21 @@ function check(level) {
     choiceSet(g.c, g.a, w, 40, g.ex);
   });
 
+  // 문맥 어휘(文脈規定): 문법과 같은 모양. p는 정답 단어(사전형), 오답 3개도 같은 품사의 실제 단어여야 한다.
+  const cids = new Set(), cq = new Set();
+  (d.ctx || []).forEach((g, i) => {
+    const w = `ctx[${i}] ${g.id}`;
+    if (!g.id || cids.has(g.id)) err(`${w}: id 없음/중복`);
+    cids.add(g.id);
+    if (!g.p) err(`${w}: 정답 단어(p) 없음`);
+    if (cq.has(g.q)) err(`${w}: 같은 문장 중복`);
+    cq.add(g.q);
+    if ((g.q.match(/＿＿/g) || []).length !== 1) err(`${w}: 빈칸(＿＿)은 정확히 1개`);
+    if (!g.ko || /[぀-ヿ]/.test(g.ko)) err(`${w}: 번역(ko) 없음/일본어 섞임`);
+    rubyOk(g.q, w);
+    choiceSet(g.c, g.a, w, 30, g.ex);
+  });
+
   const rids = new Set();
   (d.reading || []).forEach((r, i) => {
     const w = `reading[${i}] ${r.id}`;
@@ -88,7 +103,7 @@ function check(level) {
         err(`생성 실패 ${v[0]} ${mode}: ${q.choices.join("/")}`);
     });
   });
-  const counts = { vocab: (d.vocab || []).length, grammar: (d.grammar || []).length, reading: (d.reading || []).length,
+  const counts = { vocab: (d.vocab || []).length, ctx: (d.ctx || []).length, grammar: (d.grammar || []).length, reading: (d.reading || []).length,
     readingQ: (d.reading || []).reduce((s, r) => s + r.qs.length, 0) };
   const bp = Core.MOCK[level];
   if (counts.vocab < bp.vocab * 2 || counts.grammar < bp.grammar * 2 || counts.reading < bp.reading + 1)
@@ -101,7 +116,7 @@ const levels = process.argv.slice(2).length ? process.argv.slice(2) : Core.LEVEL
 let bad = 0;
 levels.forEach((l) => {
   const { errs, counts } = check(l);
-  console.log(`${l}: 단어 ${counts.vocab} · 문법 ${counts.grammar} · 지문 ${counts.reading}(문제 ${counts.readingQ}) — ${errs.length ? errs.length + "건 오류" : "OK"}`);
+  console.log(`${l}: 단어 ${counts.vocab} · 문맥 ${counts.ctx} · 문법 ${counts.grammar} · 지문 ${counts.reading}(문제 ${counts.readingQ}) — ${errs.length ? errs.length + "건 오류" : "OK"}`);
   errs.slice(0, 40).forEach((e) => console.log("  ✗ " + e));
   bad += errs.length;
 });

@@ -161,7 +161,7 @@
     return c;
   }
   // 응답 시간 → 난이도. 문제 종류마다 읽을 양이 달라 기준을 다르게 둔다(초).
-  var QUALITY_SECS = { vocab: [3, 10], grammar: [6, 20], reading: [15, 60] };
+  var QUALITY_SECS = { vocab: [3, 10], grammar: [6, 20], ctx: [5, 15], reading: [15, 60] };
   function qualityFromTime(kind, ms) {
     var t = QUALITY_SECS[kind] || QUALITY_SECS.vocab, s = ms / 1000;
     if (!(s > 0)) return "good";
@@ -179,6 +179,12 @@
   function vocabId(level, v) { return "v:" + level + ":" + v[0] + ":" + v[1]; }
   function grammarId(level, g) { return "g:" + level + ":" + g.id; }
   function readingQId(level, r, qi) { return "r:" + level + ":" + r.id + ":" + qi; }
+  function ctxId(level, c) { return "c:" + level + ":" + c.id; }
+  var SRS_PREFIX = ["v", "g", "c"]; // 간격 반복 대상: 단어·문법·문맥 어휘
+  function isLevelCard(id, level) {
+    for (var k = 0; k < SRS_PREFIX.length; k++) if (id.indexOf(SRS_PREFIX[k] + ":" + level + ":") === 0) return true;
+    return false;
+  }
 
   // ---------- 문제 만들기 ----------
   // 모든 문제는 같은 모양: { id, kind, mode, prompt, promptHtml?, choices:[str], answer:idx, ex, ko, item }
@@ -255,6 +261,13 @@
     };
   }
 
+  // 문맥 어휘(文脈規定): 문장의 빈칸에 맞는 단어를 고른다. 모양은 문법 문제와 같고 종류만 다르다.
+  function buildCtxQuestion(level, c, rng) {
+    var q = buildGrammarQuestion(level, c, rng);
+    q.id = ctxId(level, c); q.kind = "ctx"; q.mode = "ctx";
+    return q;
+  }
+
   function buildReadingQuestions(level, r, rng) {
     return r.qs.map(function (q, qi) {
       var order = shuffle([0, 1, 2, 3].slice(0, q.c.length), rng);
@@ -283,19 +296,26 @@
       if (c) { if (isDue(c, today)) due.push({ type: "grammar", item: g, id: id, card: c }); }
       else fresh.push({ type: "grammar", item: g, id: id });
     });
+    (data.ctx || []).forEach(function (x) {
+      var id = ctxId(level, x), c = cards[id];
+      if (c) { if (isDue(c, today)) due.push({ type: "ctx", item: x, id: id, card: c }); }
+      else fresh.push({ type: "ctx", item: x, id: id });
+    });
     // 간격에 비해 많이 밀린 카드부터 (3일 간격이 2일 밀린 것 > 60일 간격이 2일 밀린 것). 약점 카드는 같은 조건이면 먼저.
     var urgency = function (e) { return (daysBetween(e.card.d, today) + 1) / Math.max(1, e.card.i) + (isLeech(e.card) ? 0.5 : 0); };
     due = shuffle(due, rng).sort(function (a, b) { return urgency(b) - urgency(a); });
     var dueCount = due.length;
     // 며칠 쉬어 복습이 수백 개 쌓여도 하루치는 상한까지만 — 나머지는 다음 날로 자연히 넘어간다
     due = due.slice(0, maxReviews);
-    // 새 항목은 데이터 순서(기초 → 응용)를 지키되 단어 3 : 문법 1 비율로 섞는다
+    // 새 항목은 데이터 순서(기초 → 응용)를 지키되 단어 3 : 문법 1 : 문맥 1 비율로 섞는다
     var fv = fresh.filter(function (f) { return f.type === "vocab"; });
     var fg = fresh.filter(function (f) { return f.type === "grammar"; });
+    var fc = fresh.filter(function (f) { return f.type === "ctx"; });
     var picked = [];
-    while (picked.length < newLimit && (fv.length || fg.length)) {
+    while (picked.length < newLimit && (fv.length || fg.length || fc.length)) {
       for (var k = 0; k < 3 && fv.length && picked.length < newLimit; k++) picked.push(fv.shift());
       if (fg.length && picked.length < newLimit) picked.push(fg.shift());
+      if (fc.length && picked.length < newLimit) picked.push(fc.shift());
     }
     return { due: due, fresh: picked, dueCount: dueCount };
   }
@@ -315,15 +335,16 @@
 
   function questionFor(level, data, entry, rng) {
     if (entry.type === "grammar") return buildGrammarQuestion(level, entry.item, rng);
+    if (entry.type === "ctx") return buildCtxQuestion(level, entry.item, rng);
     return buildVocabQuestion(level, entry.item, data.vocab, pickVocabMode(entry.item, entry.card, rng), rng);
   }
 
   // 앞으로 n일 동안 날마다 복습할 카드 수 (오늘 칸에는 밀린 것까지)
   function forecast(level, cards, today, days) {
-    var out = [], pre = ["v:" + level + ":", "g:" + level + ":"];
+    var out = [];
     for (var k = 0; k < days; k++) out.push(0);
     Object.keys(cards).forEach(function (id) {
-      if (id.indexOf(pre[0]) !== 0 && id.indexOf(pre[1]) !== 0) return;
+      if (!isLevelCard(id, level)) return;
       var off = Math.max(0, daysBetween(today, cards[id].d));
       if (off < days) out[off]++;
     });
@@ -331,7 +352,7 @@
   }
   function leeches(level, cards) {
     return Object.keys(cards).filter(function (id) {
-      return (id.indexOf("v:" + level + ":") === 0 || id.indexOf("g:" + level + ":") === 0) && isLeech(cards[id]);
+      return isLevelCard(id, level) && isLeech(cards[id]);
     });
   }
 
@@ -349,11 +370,19 @@
   function buildMock(level, data, rng) {
     rng = rng || Math.random;
     var bp = MOCK[level], qs = [];
-    var vocab = shuffle(data.vocab, rng).slice(0, bp.vocab);
+    // 문맥 어휘 풀이 1회분의 2배 이상 쌓이면 문자·어휘의 1/3을 문맥 문제로 낸다 (실제 시험의 もんだい 구성에 가깝게)
+    var ctxPool = data.ctx || [], nCtx = Math.round(bp.vocab / 3);
+    if (ctxPool.length < nCtx * 2) nCtx = 0;
+    var vocab = shuffle(data.vocab, rng).slice(0, bp.vocab - nCtx);
     vocab.forEach(function (v, i) {
       var modes = vocabModes(v);
       var mode = modes[i % modes.length];
       var q = buildVocabQuestion(level, v, data.vocab, mode, rng);
+      q.section = "vocab";
+      qs.push(q);
+    });
+    shuffle(ctxPool, rng).slice(0, nCtx).forEach(function (x) {
+      var q = buildCtxQuestion(level, x, rng);
       q.section = "vocab";
       qs.push(q);
     });
@@ -390,7 +419,8 @@
     return n;
   }
   function levelProgress(level, data, cards) {
-    var res = { vocab: { new: 0, learning: 0, mastered: 0 }, grammar: { new: 0, learning: 0, mastered: 0 } };
+    var res = { vocab: { new: 0, learning: 0, mastered: 0 }, grammar: { new: 0, learning: 0, mastered: 0 }, ctx: { new: 0, learning: 0, mastered: 0 } };
+    (data.ctx || []).forEach(function (x) { res.ctx[cardStage(cards[ctxId(level, x)])]++; });
     data.vocab.forEach(function (v) { res.vocab[cardStage(cards[vocabId(level, v)])]++; });
     data.grammar.forEach(function (g) { res.grammar[cardStage(cards[grammarId(level, g)])]++; });
     return res;
@@ -404,7 +434,7 @@
     hasKanji: hasKanji, isKana: isKana, readingVariants: readingVariants, wordReadingVariants: wordReadingVariants,
     gradeCard: gradeCard, qualityFromTime: qualityFromTime, isDue: isDue, isLeech: isLeech, cardStage: cardStage, LEECH: LEECH,
     pickVocabMode: pickVocabMode, forecast: forecast, leeches: leeches,
-    vocabId: vocabId, grammarId: grammarId, readingQId: readingQId,
+    vocabId: vocabId, grammarId: grammarId, readingQId: readingQId, ctxId: ctxId, isLevelCard: isLevelCard, buildCtxQuestion: buildCtxQuestion,
     vocabModes: vocabModes, buildVocabQuestion: buildVocabQuestion,
     buildGrammarQuestion: buildGrammarQuestion, buildReadingQuestions: buildReadingQuestions,
     dailyQueue: dailyQueue, questionFor: questionFor,
