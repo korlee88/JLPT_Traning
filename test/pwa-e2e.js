@@ -203,6 +203,8 @@ async function answerOne(page, pickCorrect) {
       await page.reload();
       await page.waitForSelector("#start-leech");
       assert.strictEqual(await page.locator(".bars.fc .b").count(), 7, "홈의 7일 예측");
+      // 흰 글자가 놓이는 카드: 배경 선언이 무효(예: 3색 color-mix)면 글자가 사라진다
+      assert.notStrictEqual(await page.evaluate(() => getComputedStyle(document.querySelector(".hero")).backgroundImage), "none", "홈 카드 배경");
       await noOverflow(page, "홈(약점 카드·예측)");
       await page.click("#start-leech");
       await page.waitForSelector(".q-card");
