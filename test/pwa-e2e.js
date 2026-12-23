@@ -73,7 +73,8 @@ async function answerOne(page, pickCorrect) {
     page.on("request", (r) => { if (!r.url().startsWith(`http://127.0.0.1:${PORT}/`) && !r.url().startsWith("data:")) external.push(r.url()); });
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
-    page.on("dialog", (d) => d.accept());
+    let dialogAnswer = true; // 확인창에 예(true)·아니오(false)
+    page.on("dialog", (d) => (dialogAnswer ? d.accept() : d.dismiss()));
     await waitUp(page);
 
     await step("첫 실행: 급수와 하루 새 항목을 고르고 시작", async () => {
@@ -185,7 +186,51 @@ async function answerOne(page, pickCorrect) {
       await page.goto(BASE + "#/stats");
       await page.waitForSelector("#lv-table table");
       assert.strictEqual(await page.locator("#lv-table tbody tr").count(), 5);
-      assert.strictEqual(await page.locator(".bars .b").count(), 14);
+      assert.strictEqual(await page.locator(".bars:not(.fc) .b").count(), 14);
+      await page.waitForSelector("#fc-wrap .bars.fc");
+      assert.strictEqual(await page.locator("#fc-wrap .bars.fc .b").count(), 14, "2주 복습 예측");
+    });
+
+    await step("반복 학습: 약점 카드 집중 복습, 7일 예측, 세션 ✕는 확인 후 나간다", async () => {
+      // N5 단어 하나를 4번 잊은 카드로 만든다
+      await page.evaluate(async () => {
+        const d = await window.__app.loadLevel("n5"), v = d.vocab[0], s = window.__app.state();
+        s.level = "n5";
+        s.cards["v:n5:" + v[0] + ":" + v[1]] = { i: 0, e: 1.5, n: 0, l: 4, d: "2000-01-01", s: "2000-01-01", p: 3, r: 8 };
+        localStorage.setItem("jlptpwa:v1", JSON.stringify(s));
+      });
+      await page.goto(BASE + "#/home");
+      await page.reload();
+      await page.waitForSelector("#start-leech");
+      assert.strictEqual(await page.locator(".bars.fc .b").count(), 7, "홈의 7일 예측");
+      await noOverflow(page, "홈(약점 카드·예측)");
+      await page.click("#start-leech");
+      await page.waitForSelector(".q-card");
+      assert.match(await page.textContent(".q-instr"), /뜻/, "약점 카드는 뜻 고르기");
+      dialogAnswer = false;
+      await page.click("#quit");
+      assert.ok(await page.locator(".q-card").count(), "취소하면 세션 유지");
+      dialogAnswer = true;
+      await page.click("#quit");
+      await page.waitForSelector(".hero");
+    });
+
+    await step("백업: 깨진 파일은 거부, 숫자 칸의 HTML은 숫자로 정리돼 실행되지 않는다", async () => {
+      await page.goto(BASE + "#/settings");
+      const before = await page.evaluate(() => Object.keys(window.__app.state().cards).length);
+      const bad = JSON.stringify({ v: 1, cards: null, settings: null });
+      await page.setInputFiles("#imp", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(bad) });
+      dialogAnswer = false;
+      await page.waitForTimeout(300);
+      assert.strictEqual(await page.evaluate(() => Object.keys(window.__app.state().cards).length), before, "취소하면 그대로");
+      const evil = JSON.stringify({ v: 1, onboarded: true, level: "n5", cards: {}, settings: { goal: "<img src=x onerror=window.__pwned=1>" },
+        daily: { [new Date().toISOString().slice(0, 10)]: { a: "<img src=x onerror=window.__pwned=1>", c: 0, nw: {} } } });
+      dialogAnswer = true;
+      await page.setInputFiles("#imp", { name: "e.json", mimeType: "application/json", buffer: Buffer.from(evil) });
+      await page.waitForSelector(".hero");
+      await page.waitForTimeout(300);
+      assert.strictEqual(await page.evaluate(() => window.__pwned), undefined, "HTML이 실행되지 않음");
+      assert.strictEqual(await page.evaluate(() => typeof window.__app.state().settings.goal), "number");
     });
 
     await step("급수 바꾸기와 다크 모드", async () => {

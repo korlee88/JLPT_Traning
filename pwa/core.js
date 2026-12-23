@@ -114,26 +114,61 @@
       .filter(function (v) { return !/っ[぀-ゟ]?$/.test(pre + v.slice(pre.length, v.length - suf.length)) || !suf; });
   }
 
-  // ---------- 간격 반복 (SM-2 간소화, 날짜 단위) ----------
-  // card: { i: interval(일), e: ease, n: 연속 정답, l: lapses, d: 다음 복습일 'YYYY-MM-DD', s: 처음 본 날 }
-  function gradeCard(card, correct, today) {
-    var c = card ? { i: card.i, e: card.e, n: card.n, l: card.l, d: card.d, s: card.s } : { i: 0, e: 2.5, n: 0, l: 0, d: today, s: today };
+  // ---------- 간격 반복 (SM-2 변형, 날짜 단위) ----------
+  // card: { i: 간격(일), e: ease, n: 연속 정답, l: 잊은 횟수, d: 다음 복습일, s: 처음 본 날,
+  //         p: 잊기 직전 간격(재학습 때 일부 되살림), r: 채점된 횟수, t: 마지막 채점일 }
+  // 원칙
+  // 1. 기한 전에 맞힌 것은 간격을 늘리지 않는다 — 같은 날 연습으로 다섯 번 맞히면 57일이 되던 결함 방지.
+  //    기한 전이라도 틀리면 잊은 것이므로 바로 재학습으로 보낸다.
+  // 2. 맞혀도 오래 망설였으면(hard) 덜 늘리고, 바로 맞혔으면(easy) 더 늘린다. 버튼을 더 누르게 하지 않고 응답 시간으로 정한다.
+  // 3. 잊은 카드는 1일부터 다시 시작하지 않는다. 다시 맞히면 잊기 전 간격의 40%로 돌아간다.
+  // 4. 간격이 7일 이상이면 ±5% 흔들어 같은 날 복습이 한꺼번에 몰리지 않게 한다(카드마다 고정된 값이라 재현 가능).
+  var LEECH = 4; // 이만큼 잊으면 '약점 카드'
+  var MAX_INTERVAL = 365;
+  function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
+  function gradeCard(card, correct, today, opts) {
+    opts = opts || {};
+    var q = opts.quality || "good";
+    var c = card ? { i: card.i, e: card.e, n: card.n, l: card.l, d: card.d, s: card.s, p: card.p || 0, r: card.r || 0, t: card.t }
+                 : { i: 0, e: 2.5, n: 0, l: 0, d: today, s: today, p: 0, r: 0 };
+    var due = !card || card.d <= today;
+    c.r += 1; c.t = today;
     if (correct) {
-      if (c.i < 1) c.i = 1;
-      else if (c.i < 3) c.i = 3;
-      else c.i = Math.min(365, Math.round(c.i * c.e));
-      c.e = Math.min(3.0, Math.round((c.e + 0.05) * 100) / 100);
+      if (!due) return c; // 원칙 1
+      var prev = c.i;
+      if (c.i < 1 || (c.p && c.i <= 1)) { // 오답 뒤 같은 세션 재시도로 1일이 된 카드도 재학습으로 본다
+        if (c.p) { c.i = Math.max(1, Math.round(c.p * 0.4)); c.p = 0; } // 원칙 3
+        else c.i = q === "easy" ? 3 : 1;
+      } else if (c.i < 3) {
+        c.i = q === "hard" ? 2 : q === "easy" ? 4 : 3;
+      } else {
+        var mult = q === "hard" ? 1.2 : q === "easy" ? c.e * 1.3 : c.e;
+        c.i = Math.max(prev + 1, Math.round(c.i * mult));
+      }
+      if (c.i >= 7) c.i = Math.round(c.i * (0.95 + 0.1 * hashStr((opts.id || "") + c.s + c.r))); // 원칙 4
+      c.i = Math.min(MAX_INTERVAL, c.i);
+      var de = q === "hard" ? -0.15 : q === "easy" ? 0.15 : 0;
+      c.e = Math.min(3.0, Math.max(1.3, Math.round((c.e + de) * 100) / 100));
       c.n += 1;
     } else {
       c.l += 1;
       c.n = 0;
+      if (c.i >= 1) c.p = c.i;
       c.e = Math.max(1.3, Math.round((c.e - 0.2) * 100) / 100);
       c.i = 0;
     }
     c.d = addDays(today, c.i);
     return c;
   }
+  // 응답 시간 → 난이도. 문제 종류마다 읽을 양이 달라 기준을 다르게 둔다(초).
+  var QUALITY_SECS = { vocab: [3, 10], grammar: [6, 20], reading: [15, 60] };
+  function qualityFromTime(kind, ms) {
+    var t = QUALITY_SECS[kind] || QUALITY_SECS.vocab, s = ms / 1000;
+    if (!(s > 0)) return "good";
+    return s <= t[0] ? "easy" : s >= t[1] ? "hard" : "good";
+  }
   function isDue(card, today) { return !!card && card.d <= today; }
+  function isLeech(card) { return !!card && card.l >= LEECH; }
   function cardStage(card) {
     if (!card) return "new";
     if (card.i >= 21) return "mastered";
@@ -234,8 +269,9 @@
 
   // ---------- 오늘의 학습 큐 ----------
   // 복습 기한이 된 카드 먼저, 그다음 새 항목. 독해는 지문 단위라 SRS 대상에서 뺀다.
-  function dailyQueue(level, data, cards, today, newLimit, rng) {
+  function dailyQueue(level, data, cards, today, newLimit, rng, maxReviews) {
     rng = rng || Math.random;
+    maxReviews = maxReviews || 200;
     var due = [], fresh = [];
     data.vocab.forEach(function (v) {
       var id = vocabId(level, v), c = cards[id];
@@ -247,7 +283,12 @@
       if (c) { if (isDue(c, today)) due.push({ type: "grammar", item: g, id: id, card: c }); }
       else fresh.push({ type: "grammar", item: g, id: id });
     });
-    due.sort(function (a, b) { return a.card.d < b.card.d ? -1 : a.card.d > b.card.d ? 1 : 0; });
+    // 간격에 비해 많이 밀린 카드부터 (3일 간격이 2일 밀린 것 > 60일 간격이 2일 밀린 것). 약점 카드는 같은 조건이면 먼저.
+    var urgency = function (e) { return (daysBetween(e.card.d, today) + 1) / Math.max(1, e.card.i) + (isLeech(e.card) ? 0.5 : 0); };
+    due = shuffle(due, rng).sort(function (a, b) { return urgency(b) - urgency(a); });
+    var dueCount = due.length;
+    // 며칠 쉬어 복습이 수백 개 쌓여도 하루치는 상한까지만 — 나머지는 다음 날로 자연히 넘어간다
+    due = due.slice(0, maxReviews);
     // 새 항목은 데이터 순서(기초 → 응용)를 지키되 단어 3 : 문법 1 비율로 섞는다
     var fv = fresh.filter(function (f) { return f.type === "vocab"; });
     var fg = fresh.filter(function (f) { return f.type === "grammar"; });
@@ -256,15 +297,42 @@
       for (var k = 0; k < 3 && fv.length && picked.length < newLimit; k++) picked.push(fv.shift());
       if (fg.length && picked.length < newLimit) picked.push(fg.shift());
     }
-    return { due: due, fresh: picked, dueCount: due.length };
+    return { due: due, fresh: picked, dueCount: dueCount };
+  }
+
+  // 단계에 따라 문제 방향을 바꾼다: 알아보기(뜻) → 읽기 → 떠올리기(한국어 → 일본어).
+  // 같은 방향만 반복하면 '보면 아는데 말은 못 하는' 상태에 머문다. 약점 카드는 다시 쉬운 방향으로 굳힌다.
+  function pickVocabMode(v, card, rng) {
+    rng = rng || Math.random;
+    var modes = vocabModes(v), has = function (m) { return modes.indexOf(m) >= 0; };
+    var pool;
+    if (!card || isLeech(card) && card.i < 3) pool = ["meaning"];
+    else if (card.i < 3) pool = has("reading") ? ["meaning", "reading"] : ["meaning", "reverse"];
+    else if (card.i < 21) pool = has("reading") ? ["reading", "reverse", "meaning"] : ["reverse", "meaning"];
+    else pool = has("reading") ? ["reverse", "reading"] : ["reverse"];
+    return pool[Math.floor(rng() * pool.length)];
   }
 
   function questionFor(level, data, entry, rng) {
     if (entry.type === "grammar") return buildGrammarQuestion(level, entry.item, rng);
-    var modes = vocabModes(entry.item);
-    // 처음 보는 단어는 뜻부터, 복습 단계에서는 읽기·역방향도 섞는다
-    var mode = !entry.card ? modes[modes.indexOf("meaning")] : modes[Math.floor((rng || Math.random)() * modes.length)];
-    return buildVocabQuestion(level, entry.item, data.vocab, mode, rng);
+    return buildVocabQuestion(level, entry.item, data.vocab, pickVocabMode(entry.item, entry.card, rng), rng);
+  }
+
+  // 앞으로 n일 동안 날마다 복습할 카드 수 (오늘 칸에는 밀린 것까지)
+  function forecast(level, cards, today, days) {
+    var out = [], pre = ["v:" + level + ":", "g:" + level + ":"];
+    for (var k = 0; k < days; k++) out.push(0);
+    Object.keys(cards).forEach(function (id) {
+      if (id.indexOf(pre[0]) !== 0 && id.indexOf(pre[1]) !== 0) return;
+      var off = Math.max(0, daysBetween(today, cards[id].d));
+      if (off < days) out[off]++;
+    });
+    return out;
+  }
+  function leeches(level, cards) {
+    return Object.keys(cards).filter(function (id) {
+      return (id.indexOf("v:" + level + ":") === 0 || id.indexOf("g:" + level + ":") === 0) && isLeech(cards[id]);
+    });
   }
 
   // ---------- 모의고사 구성 (실제 시험의 축소판. 청해는 미포함) ----------
@@ -273,7 +341,7 @@
     n4: { minutes: 35, vocab: 18, grammar: 12, reading: 3 },
     n3: { minutes: 40, vocab: 18, grammar: 12, reading: 3 },
     n2: { minutes: 45, vocab: 18, grammar: 12, reading: 3 },
-    n1: { minutes: 50, vocab: 18, grammar: 10, reading: 3 }
+    n1: { minutes: 50, vocab: 18, grammar: 12, reading: 3 }
   };
   // 실제 JLPT 합격 기준(총점/180). 앱 모의고사는 청해가 없어 환산하지 않고 참고로만 보여 준다.
   var PASS = { n5: 80, n4: 90, n3: 95, n2: 90, n1: 100 };
@@ -334,7 +402,8 @@
     rngFrom: rngFrom, shuffle: shuffle,
     escapeHtml: escapeHtml, rubyHtml: rubyHtml, plain: plain, kanaOf: kanaOf,
     hasKanji: hasKanji, isKana: isKana, readingVariants: readingVariants, wordReadingVariants: wordReadingVariants,
-    gradeCard: gradeCard, isDue: isDue, cardStage: cardStage,
+    gradeCard: gradeCard, qualityFromTime: qualityFromTime, isDue: isDue, isLeech: isLeech, cardStage: cardStage, LEECH: LEECH,
+    pickVocabMode: pickVocabMode, forecast: forecast, leeches: leeches,
     vocabId: vocabId, grammarId: grammarId, readingQId: readingQId,
     vocabModes: vocabModes, buildVocabQuestion: buildVocabQuestion,
     buildGrammarQuestion: buildGrammarQuestion, buildReadingQuestions: buildReadingQuestions,

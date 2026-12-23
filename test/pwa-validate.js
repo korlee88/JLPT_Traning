@@ -46,7 +46,7 @@ function check(level) {
   function choiceSet(c, a, where, minEx, ex) {
     if (!Array.isArray(c) || c.length !== 4) err(`${where}: 선택지는 4개`);
     else if (new Set(c.map(Core.plain)).size !== 4) err(`${where}: 선택지 중복`);
-    if (!(a >= 0 && a < (c || []).length)) err(`${where}: 정답 인덱스 ${a}`);
+    if (!Number.isInteger(a) || !(a >= 0 && a < (c || []).length)) err(`${where}: 정답 인덱스 ${a}`);
     if (!ex || ex.length < minEx) err(`${where}: 해설이 너무 짧음(${(ex || "").length}자)`);
     (c || []).forEach((x, k) => rubyOk(x, `${where} 선택지${k + 1}`));
   }
@@ -105,4 +105,17 @@ levels.forEach((l) => {
   errs.slice(0, 40).forEach((e) => console.log("  ✗ " + e));
   bad += errs.length;
 });
+// 급수 사이의 같은 단어: 오늘의 학습에서 두 급수 카드가 따로 쌓이고, 진도 숫자가 부풀려진다.
+// 급수별 작업자가 병렬로 문항을 쓰므로 합칠 때 이 검사로 잡는다. 쉬운 급수 쪽을 남긴다.
+if (levels.length > 1) {
+  const owner = {};
+  levels.slice().sort((a, b) => Core.LEVELS.indexOf(a) - Core.LEVELS.indexOf(b)).forEach((l) => {
+    const d = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "pwa", "data", l + ".json"), "utf8"));
+    (d.vocab || []).forEach((v) => {
+      const k = v[0] + "|" + v[1];
+      if (owner[k]) { console.log(`  ✗ 급수 간 중복 ${v[0]}(${v[1]}): ${owner[k]} · ${l} — ${l}에서 빼야 함`); bad++; }
+      else owner[k] = l;
+    });
+  });
+}
 process.exit(bad ? 1 : 0);

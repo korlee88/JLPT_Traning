@@ -30,6 +30,75 @@ t("SRS: 정답이면 1 → 3 → ×ease, 오답이면 당일 재출제", () => {
   assert.strictEqual(x.e, 1.3, "ease 하한 1.3");
 });
 
+t("SRS: 기한 전에 맞힌 것은 간격을 늘리지 않는다 (같은 날 반복 정답으로 57일이 되던 결함)", () => {
+  const d = "2026-12-23";
+  let c = C.gradeCard(null, true, d);
+  for (let k = 0; k < 5; k++) c = C.gradeCard(c, true, d);
+  assert.strictEqual(c.i, 1, "같은 날 다섯 번 더 맞혀도 1일");
+  assert.strictEqual(c.r, 6, "채점 횟수는 센다");
+  const early = C.gradeCard(c, false, d);
+  assert.strictEqual(early.i, 0, "기한 전이라도 틀리면 재학습");
+});
+
+t("SRS: 응답 시간 — 빨리 맞히면 더 멀리, 망설였으면 덜 멀리", () => {
+  assert.strictEqual(C.qualityFromTime("vocab", 2000), "easy");
+  assert.strictEqual(C.qualityFromTime("vocab", 6000), "good");
+  assert.strictEqual(C.qualityFromTime("vocab", 15000), "hard");
+  assert.strictEqual(C.qualityFromTime("reading", 30000), "good", "독해는 기준이 길다");
+  assert.strictEqual(C.qualityFromTime("vocab", undefined), "good");
+  const base = { i: 10, e: 2.5, n: 3, l: 0, d: "2027-01-01", s: "2026-12-01" };
+  const easy = C.gradeCard(base, true, "2027-01-01", { quality: "easy", id: "x" }).i;
+  const good = C.gradeCard(base, true, "2027-01-01", { quality: "good", id: "x" }).i;
+  const hard = C.gradeCard(base, true, "2027-01-01", { quality: "hard", id: "x" }).i;
+  assert.ok(easy > good && good > hard && hard > 10, `easy ${easy} > good ${good} > hard ${hard} > 10`);
+});
+
+t("SRS: 잊은 카드는 잊기 전 간격의 40%로 돌아간다, 재시도 뒤 1일 카드도 같다", () => {
+  let c = { i: 50, e: 2.5, n: 5, l: 0, d: "2027-02-01", s: "2026-12-01" };
+  c = C.gradeCard(c, false, "2027-02-01");
+  assert.strictEqual(c.i, 0); assert.strictEqual(c.p, 50);
+  const back = C.gradeCard(c, true, "2027-02-01");
+  assert.strictEqual(back.i, 20, "50의 40%");
+  assert.strictEqual(back.p, 0, "한 번 쓰면 지운다");
+  // 앱의 세션 재시도: 같은 날 다시 맞히면 i=1, 내일로. 내일 맞히면 p를 쓴다
+  const retry = Object.assign({}, c, { i: 1, d: "2027-02-02" });
+  assert.strictEqual(C.gradeCard(retry, true, "2027-02-02").i, 20);
+});
+
+t("SRS: 긴 간격은 카드마다 조금씩 흔들려 한날에 몰리지 않는다, 같은 카드는 재현 가능", () => {
+  const base = { i: 20, e: 2.5, n: 4, l: 0, d: "2027-03-01", s: "2027-01-01" };
+  const vals = new Set();
+  for (let k = 0; k < 30; k++) vals.add(C.gradeCard(base, true, "2027-03-01", { id: "v:n5:w" + k }).i);
+  assert.ok(vals.size >= 3, "서로 다른 간격 " + [...vals]);
+  [...vals].forEach((v) => assert.ok(v >= 47 && v <= 53, "±5% 안: " + v));
+  const a = C.gradeCard(base, true, "2027-03-01", { id: "same" }).i, b = C.gradeCard(base, true, "2027-03-01", { id: "same" }).i;
+  assert.strictEqual(a, b);
+});
+
+t("약점 카드·단계별 문제 방향·복습 예측", () => {
+  const v = ["学校", "がっこう", "학교", "n"];
+  const leech = { i: 1, e: 1.5, n: 0, l: C.LEECH, d: "2027-01-01", s: "2026-12-01" };
+  assert.ok(C.isLeech(leech));
+  for (let k = 0; k < 20; k++) {
+    assert.strictEqual(C.pickVocabMode(v, null), "meaning", "처음은 뜻");
+    assert.strictEqual(C.pickVocabMode(v, leech), "meaning", "약점 카드는 쉬운 방향");
+    assert.notStrictEqual(C.pickVocabMode(v, { i: 30, l: 0 }), "meaning", "숙달은 떠올리기·읽기");
+    assert.notStrictEqual(C.pickVocabMode(["すぐ", "すぐ", "곧", "adv"], { i: 1, l: 0 }), "reading", "가나 단어에 읽기 문제 없음");
+  }
+  const cards = { "v:n5:学校:がっこう": leech, "g:n5:x": { i: 3, d: "2027-01-03" }, "v:n4:a:b": { i: 3, d: "2027-01-01" } };
+  assert.deepStrictEqual(C.forecast("n5", cards, "2027-01-02", 4), [1, 1, 0, 0], "밀린 것은 오늘 칸, 다른 급수는 제외");
+  assert.deepStrictEqual(C.leeches("n5", cards), ["v:n5:学校:がっこう"]);
+});
+
+t("오늘의 학습 큐: 많이 밀린 순서, 하루 상한", () => {
+  const data = { vocab: [], grammar: [] }, cards = {};
+  for (let k = 0; k < 300; k++) { const v = ["w" + k, "わ", "뜻" + k, "n"]; data.vocab.push(v); cards[C.vocabId("n5", v)] = { i: 30, e: 2.5, d: "2027-01-10", l: 0 }; }
+  const urgent = data.vocab[299]; cards[C.vocabId("n5", urgent)] = { i: 3, e: 2.5, d: "2027-01-08", l: 0 };
+  const q = C.dailyQueue("n5", data, cards, "2027-01-10", 10, C.rngFrom(1), 200);
+  assert.strictEqual(q.due.length, 200); assert.strictEqual(q.dueCount, 300);
+  assert.strictEqual(q.due[0].item, urgent, "3일 간격이 2일 밀린 카드가 맨 앞");
+});
+
 t("후리가나 표기 변환", () => {
   const s = "{今日|きょう}は{雨|あめ}です";
   assert.strictEqual(C.plain(s), "今日は雨です");
