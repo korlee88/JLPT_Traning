@@ -42,7 +42,7 @@ pro/는 판매용으로 새로 만든 독립 PWA야. pro/README.md와 pro/docs/G
 
 ```
 korlee88/JLPT_Traning의 duet/pro-app 브랜치, pro/content-src/n5.json을 일본어 교사 입장에서 검수해 줘.
-이 파일은 판매용 앱의 N5 원본이야(단어 141, 한자 98, 문맥 30, 유의 8, 문법 40, 문장 만들기 10, 독해 6지문, 청해 22).
+이 파일은 판매용 앱의 N5 원본이야(단어 228, 한자 98, 문맥 35, 유의 8, 문법 48, 문장 만들기 10, 독해 6지문, 청해 22).
 
 항목마다 확인할 것:
 - 일본어가 자연스러운가, N5 범위인가
@@ -55,10 +55,10 @@ korlee88/JLPT_Traning의 duet/pro-app 브랜치, pro/content-src/n5.json을 일�
 고친 뒤 cd pro && npm run build:content && npm run check.
 ```
 
-## 붙여넣을 지시서 3 — N5 단어 확장 (141 → 600)
+## 붙여넣을 지시서 3 — N5 단어 확장 (228 → 600)
 
 ```
-korlee88/JLPT_Traning의 duet/pro-app 브랜치, pro/content-src/n5.json의 "vocab" 배열을 600개 수준으로 늘려 줘.
+korlee88/JLPT_Traning의 duet/pro-app 브랜치, pro/content-src/n5.json의 "vocab" 배열을 600개 수준으로 늘려 줘 (지금 228개).
 형식: [단어, 읽기, 한국어 뜻, 예문, 예문 한국어]
 - 예문은 새로 쓴 짧은 문장. 목표 단어만 한자(또는 원래 가나 단어면 가나), 나머지는 전부 가나, 띄어쓰기 있음.
 - 이미 있는 단어와 겹치지 않게. 같은 읽기가 이미 있으면 피하기.
@@ -87,4 +87,5 @@ GPT가 만든 JSON을 채팅으로 받았다면 `pro/content-src/`에 넣기 전
 ### 2026-12-24 · Claude · duet/pro-app
 - 한 일: `pro/` 신설. 화면 12종, SRS, 모의고사 채점, PWA, N5 원본 작성, N4·N3 변환기, 테스트 2종, 판매 문서 4종.
 - 검증: `npm test` 13개 통과, `npm run smoke` 전 화면 통과, headless Chromium으로 390×844·320×640 캡처 확인(콘솔 오류 0).
+- 추가: 표기 문제 오답을 모양이 비슷한 한자로 바꿈(学校 → 学枚·字校), N5 단어 141→228·문항 328→518, 스토어 이미지 7장(`docs/store/`).
 - 남은 일: SALES_CHECKLIST 2번(위험)과 6번(품질 과제). 결제 구현은 가격 모델 결정 후.

@@ -91,6 +91,29 @@ function nearMisses(reading) {
   return [...out];
 }
 
+
+// Look-alike kanji for 表記 distractors (shape, not sound, so a swapped
+// spelling is very unlikely to be another valid way to write the reading).
+const LOOKALIKE = [
+  "待持特", "体休本", "間問聞門", "読続売", "話活", "校枚", "雨両", "先洗", "会合", "社祉",
+  "見貝", "目自白", "日目", "土士", "未末", "人入八", "大太犬", "午牛", "左右石", "千干",
+  "王玉", "天夫", "力刀", "鳥島", "住注柱", "使便", "銀鉄", "館飯", "遠園", "週近", "買貸",
+  "旅族", "料科", "音意", "早草", "計許", "院完", "場湯", "晴暗", "暑署", "漢難", "電雷",
+  "車東", "学字", "生星", "名各", "夕多", "毎海", "仕任", "物牧", "肉内", "魚角", "茶草",
+  "紙級", "絵給", "線緑", "顔頭", "題類", "親新", "質貨", "問同", "研形", "究空", "員貝",
+  "病痛", "院除", "薬楽", "歌欲", "運連", "動働", "重量", "考老", "教数", "習羽", "験険",
+  "昼尽", "夜液", "朝潮", "晩免", "店点", "部郡", "屋室", "室窒", "家宇", "族旗", "兄足",
+  "弟第", "姉妹", "妹味", "父交", "母毋", "子了", "男田", "女安", "友反", "客容", "主王",
+];
+const LOOK = {};
+for (const g of LOOKALIKE) for (const c of g) LOOK[c] = [...new Set([...(LOOK[c] || []), ...[...g].filter((x) => x !== c)])];
+function lookalikeSpellings(word, seedStr) {
+  const out = new Set();
+  [...word].forEach((c, i) => (LOOK[c] || []).forEach((alt) => { const a = [...word]; a[i] = alt; out.add(a.join("")); }));
+  out.delete(word);
+  return shuffle([...out], seedStr);
+}
+
 // ---------- N4 ----------
 function buildN4() {
   const D = (f) => read(`data/n4/${f}.json`);
@@ -132,11 +155,13 @@ function buildN4() {
   });
   // もんだい2: 表記 (reading underlined → pick the kanji spelling)
   const words = kanji.map((k) => k.word);
+  const cardWords = new Set(cards.map((c) => c.word));
   kanji.forEach((k) => {
     const kanaOf = (w) => w.replace(/[一-龯々]/g, "*");
     const sameLen = words.filter((w) => w !== k.word && [...w].length === [...k.word].length && kanaOf(w).replace(/[^*]/g, "").length === kanaOf(k.word).replace(/[^*]/g, "").length);
     const sharing = sameLen.filter((w) => [...w].some((c) => k.word.includes(c)));
-    const wrong = [...new Set([...shuffle(sharing, "s" + k.word), ...shuffle(sameLen, "l" + k.word)])].slice(0, 3);
+    const look = lookalikeSpellings(k.word, "lk" + k.word).filter((w) => !cardWords.has(w));
+    const wrong = [...new Set([...look.slice(0, 2), ...shuffle(sharing, "s" + k.word), ...shuffle(sameLen, "l" + k.word), ...look.slice(2)])].slice(0, 3);
     if (wrong.length < 3) return;
     qs.push(q({
       id: id("wk"), type: "kanji_writing", section: "moji",
@@ -283,11 +308,13 @@ function buildN5() {
     qs.push(q({ id: id("rk"), type: "kanji_reading", section: "moji", prompt: plain(ex).replace(w, `⟦${w}⟧`), choices: shuffle([r, ...wrong], "c" + w), answer: r, ko: exKo, explain: `${w}（${r}）= ${m}` }));
   });
   const ws = kanjiWords.map(([w]) => w);
+  const cardWords = new Set(src.vocab.map(([w]) => w));
   kanjiWords.forEach(([w, r, m, ex, exKo]) => {
     const kanaOf = (x) => x.replace(/[一-龯々]/g, "*");
     const sameLen = ws.filter((x) => x !== w && [...x].length === [...w].length && kanaOf(x) .replace(/[^*]/g, "").length === kanaOf(w).replace(/[^*]/g, "").length);
     const sharing = sameLen.filter((x) => [...x].some((c) => w.includes(c)));
-    const wrong = [...new Set([...shuffle(sharing, "s" + w), ...shuffle(sameLen, "l" + w)])].slice(0, 3);
+    const look = lookalikeSpellings(w, "lk" + w).filter((x) => !cardWords.has(x));
+    const wrong = [...new Set([...look.slice(0, 2), ...shuffle(sharing, "s" + w), ...shuffle(sameLen, "l" + w), ...look.slice(2)])].slice(0, 3);
     if (wrong.length < 3) return;
     qs.push(q({ id: id("wk"), type: "kanji_writing", section: "moji", prompt: plain(ex).replace(w, `⟦${r}⟧`), choices: shuffle([w, ...wrong], "w" + w), answer: w, ko: exKo, explain: `${r} = ${w}（${m}）` }));
   });

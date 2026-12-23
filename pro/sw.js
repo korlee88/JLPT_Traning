@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever any file below changes.
-const VERSION = "jlptdaily-0.9.0";
+const VERSION = "jlptdaily-0.9.1";
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
   "js/main.js", "js/core.js", "js/store.js", "js/tts.js",
