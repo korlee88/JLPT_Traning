@@ -672,7 +672,7 @@
         '<div class="card result-score"><div class="big">' + p + '<span style="font-size:24px">%</span></div>' +
         '<div class="muted">' + results.length + "문제 중 " + correct + "개 정답 · " + Math.floor(secs / 60) + "분 " + (secs % 60) + "초</div>" +
         '<p style="margin:12px 0 0;font-weight:700">' + (p >= 90 ? "완벽에 가까워요! 🌸" : p >= 70 ? "좋아요, 이 흐름을 유지해요." : "틀린 문제는 오답 노트와 복습에서 다시 나와요.") + "</p></div>" +
-        (wrongs.length ? '<p class="section-title">틀린 문제 ' + wrongs.length + "개</p>" + '<div class="wrong-list">' + wrongs.map(function (r) { return wrongRowHtml(r.q); }).join("") + "</div>" : "") +
+        (wrongs.length ? '<p class="section-title">틀린 문제 ' + wrongs.length + "개</p>" + '<div class="wrong-list">' + wrongs.map(function (r) { return wrongRowHtml(r.q, r.picked); }).join("") + "</div>" : "") +
         '<div class="stack" style="margin-top:16px">' +
           (wrongs.length ? '<button class="btn block" id="retry-wrong">틀린 문제만 다시 풀기</button>' : "") +
           '<a class="btn block secondary" href="' + opt.back + '">돌아가기</a></div>';
@@ -701,7 +701,7 @@
     if (keyHandler && document.body.classList.contains("in-session")) keyHandler(e);
   });
 
-  function wrongRowHtml(q) {
+  function wrongRowHtml(q, picked) {
     var head, ans;
     if (q.kind === "vocab") {
       head = '<span lang="ja">' + h(q.reveal.word) + "</span>";
@@ -714,8 +714,11 @@
       ans = "정답: " + '<span lang="ja">' + ruby(q.choices[q.answer]) + "</span>";
     }
     var ex = q.ex ? '<details><summary>해설</summary><p>' + h(q.ex) + "</p></details>" : "";
+    // 결과 화면에서는 내가 고른 답을 정답 옆에 둔다 — '무엇과 헷갈렸는지'가 다음에 같은 실수를 막는다
+    var mine = picked >= 0 && picked !== q.answer ? '<div class="mine">내 답: <span lang="' + q.choiceLang + '">' +
+      (q.choiceLang === "ja" ? ruby(q.choices[picked]) : h(q.choices[picked])) + "</span></div>" : "";
     return '<div class="wrong-row"><div class="top"><div class="q">' + head + '</div><span class="pill">' + KIND_LABEL[q.kind] + "</span></div>" +
-      '<div class="a">' + ans + "</div>" + ex + "</div>";
+      '<div class="a">' + ans + "</div>" + mine + ex + "</div>";
   }
 
   // ---------- 오답 노트 ----------
