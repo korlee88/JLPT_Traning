@@ -235,6 +235,21 @@ async function answerOne(page, pickCorrect) {
       assert.strictEqual(await page.evaluate(() => typeof window.__app.state().settings.goal), "number");
     });
 
+    await step("문맥 어휘(文脈規定): 연습에서 풀고, 해설 배지가 후리가나로 보인다", async () => {
+      await page.evaluate(() => { const s = window.__app.state(); s.level = "n5"; localStorage.setItem("jlptpwa:v1", JSON.stringify(s)); });
+      await page.goto(BASE + "#/practice");
+      await page.reload();
+      await page.click('#pk [data-v="ctx"]');
+      await page.click("#pstart");
+      await page.waitForSelector(".q-card");
+      assert.match(await page.textContent(".q-instr"), /말을 고르세요/);
+      assert.strictEqual(await page.locator(".choice").count(), 4);
+      await page.locator(".choice").first().click();
+      const pill = await page.innerHTML("#feedback .pill");
+      assert.ok(!/[{}|]/.test(pill), "후리가나 표기가 그대로 보이면 안 됨: " + pill);
+      await noOverflow(page, "문맥 어휘 문제");
+    });
+
     await step("급수 바꾸기와 다크 모드", async () => {
       await page.goto(BASE + "#/home");
       await page.click("#level-chip");

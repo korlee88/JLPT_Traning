@@ -531,7 +531,7 @@
     if (q.kind === "vocab") {
       body = '<div class="answer-line">' + revealLine(q) + "</div>";
     } else if (isFill(q)) {
-      body = '<div class="small"><span class="pill primary">' + h(q.point) + "</span></div>" +
+      body = '<div class="small"><span class="pill primary" lang="ja">' + ruby(q.point) + "</span></div>" +
         '<div class="ko-line">' + h(q.ko) + "</div>" + '<p class="ex">' + h(q.ex) + "</p>";
     } else {
       body = (q.ko ? '<div class="ko-line">질문: ' + h(q.ko) + "</div>" : "") + '<p class="ex">' + h(q.ex) + "</p>" +
