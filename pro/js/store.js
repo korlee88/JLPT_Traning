@@ -40,7 +40,13 @@ export function migrate(raw) {
   return out;
 }
 
-export function createStore(storage = globalThis.localStorage) {
+function safeStorage() {
+  // Some embedded or private-mode browsers block localStorage; fall back to memory.
+  try { const ls = globalThis.localStorage; ls.setItem("__t", "1"); ls.removeItem("__t"); return ls; }
+  catch { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; }
+}
+
+export function createStore(storage = safeStorage()) {
   let state;
   try { state = migrate(JSON.parse(storage.getItem(STORAGE_KEY) || "null")); }
   catch { state = defaultState(); }
