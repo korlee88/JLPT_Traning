@@ -105,6 +105,11 @@ function check(level) {
   });
   const counts = { vocab: (d.vocab || []).length, ctx: (d.ctx || []).length, grammar: (d.grammar || []).length, reading: (d.reading || []).length,
     readingQ: (d.reading || []).reduce((s, r) => s + r.qs.length, 0) };
+  // 정답이 혼자 가장 긴 독해 문항이 많으면 지문을 안 읽고 "가장 긴 것"을 골라도 맞힌다(우연이면 약 25%).
+  const rqs = (d.reading || []).flatMap((r) => r.qs);
+  const longest = rqs.filter((q) => { const L = q.c.map((c) => c.length), m = Math.max(...L); return L[q.a] === m && L.filter((x) => x === m).length === 1; }).length;
+  if (rqs.length >= 10 && longest / rqs.length > 0.35)
+    err(`독해 정답이 혼자 가장 긴 문항 ${longest}/${rqs.length} — 35% 이하로(오답을 늘리거나 정답을 다듬기)`);
   const bp = Core.MOCK[level];
   if (counts.vocab < bp.vocab * 2 || counts.grammar < bp.grammar * 2 || counts.reading < bp.reading + 1)
     err(`모의고사 1회분의 2배(어휘 ${bp.vocab * 2}, 문법 ${bp.grammar * 2}, 지문 ${bp.reading + 1})에 못 미침`);
