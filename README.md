@@ -35,6 +35,35 @@ npm test
 
 `test/smoke.js`가 로컬 서버를 띄우고 헤드리스 브라우저로 오늘 체크/스트릭/전체 계획/쪽지시험 흐름과 날짜 경계 로직을 검증합니다. UI나 데이터를 바꾼 뒤에는 커밋 전에 실행하세요.
 
+## 판매용 PWA (`pwa/`) — 니혼고 스텝(가칭)
+
+루트 앱과 별개인 N5~N1 학습 PWA입니다. 문항은 모두 새로 작성했고, 기록은 `localStorage`의 `jlptpwa:v1` 키에 따로 저장합니다(루트 앱 기록과 섞이지 않음).
+
+PowerShell에서 `C:\Users\ASUS\Desktop\JLPT\JLPT_Traning`으로 이동한 뒤 `python -m http.server 8000`을 실행하고, 브라우저에서 http://localhost:8000/pwa/ 를 엽니다.
+
+테스트: `npm run test:pwa` (문항 검사 → 로직 단위 테스트 → Edge/Chrome으로 390px·320px·오프라인 화면 흐름).
+판매 준비 상태는 [docs/SALES_CHECKLIST.md](./docs/SALES_CHECKLIST.md), GPT 검토 지시는 [docs/GPT_REVIEW.md](./docs/GPT_REVIEW.md)에 있습니다.
+
+## 파일 구성
+
+| 경로 | 역할 |
+|---|---|
+| `index.html` · `style.css` · `app.js` | 개인용 N4 학습 앱 (GitHub Pages 루트) |
+| `data/` | 개인용 앱 데이터 (`data/<level>/`, 획순 `strokes.json`, 시험 일정 `levels.json`·`schedule.json`) |
+| `pwa/index.html` · `app.css` · `app.js` | 판매용 PWA 화면·라우팅·저장 |
+| `pwa/core.js` | PWA 순수 로직 (SRS, 문제 생성, 모의고사 채점) — 브라우저와 Node 양쪽에서 사용 |
+| `pwa/data/n5~n1.json` | PWA 급수별 오리지널 문항 (단어·문법·독해) |
+| `pwa/sw.js` · `manifest.webmanifest` · `icons/` | 오프라인 캐시, 설치 정보, 아이콘 |
+| `pwa/privacy.html` | 개인정보처리방침 초안 |
+| `test/smoke.js` · `validate-level.js` | 개인용 앱 브라우저 회귀 테스트 · 급수 데이터 검사 |
+| `test/pwa-validate.js` · `pwa-core.js` · `pwa-e2e.js` | PWA 문항 검사 · 로직 단위 테스트 · 화면 흐름 테스트 |
+| `docs/SALES_CHECKLIST.md` | 판매 준비 체크리스트 (스토어 요건, 가격 모델, 남은 과제, 확인 필요 목록) |
+| `docs/GPT_REVIEW.md` | Codex(GPT) 검토·작업 지시서 |
+| `prompts/` | GPT에게 주는 콘텐츠·디자인 작업 지시서 |
+| `AGENTS.md` · `HANDOFF.md` · `CLAUDE.md` | 에이전트 공통 규칙 · 인수인계 · 설계 기록 |
+| `STUDY_PLAN.md` · `ROADMAP.md` | 개인 학습 계획 · 급수 로드맵 |
+| `.github/workflows/deploy-pages.yml` | `main` 푸시 시 Pages 배포 (`pwa/`도 함께 공개됨) |
+
 ## 서드파티 데이터
 
 `data/strokes.json`의 획순 데이터는 [KanjiVG](https://kanjivg.tagaini.net/)(Ulrich Apel)에서 가져왔고, **Creative Commons Attribution-Share Alike 3.0**으로 배포됩니다. 원본 SVG에서 글자별 획 경로만 순서대로 추출했으며, 같은 라이선스로 재배포합니다. 파일 안의 `license`/`source` 항목을 지우지 마세요 — `test/smoke.js`가 확인합니다.

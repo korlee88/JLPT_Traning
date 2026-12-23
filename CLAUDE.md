@@ -368,6 +368,21 @@ Invariants `listening.json` must keep (checked when the file is edited, and part
 
 디자인 개편(듀오링고처럼 밝은 느낌)은 GPT에게 맡긴다. 지시서는 `prompts/gpt-design.md`다. GPT는 `style.css`만 바꾸고, 위에서 테스트로 지키는 제약(글자 크기 최소값, `[hidden]` 함정, 탭 두 줄, 다음 버튼이 화면 안에 보임, 획순 규칙)을 지킨다. 결과를 받으면 테스트를 돌리고 320px·390px 화면을 캡처해 확인한 뒤 배포한다.
 
+## 2026-12-24 판매용 PWA (`pwa/`)
+
+사용자 요청: 판매 가능한 수준의 N5~N1 JLPT 앱을 밤새 만들고, `main`에 직접 푸시하지 말고 PR로 올린다. 문항은 모두 오리지널, 스토어·결제·도메인·공개 배포는 하지 않는다.
+
+- **루트 앱과 분리된 `pwa/` 폴더다.** 이유는 셋이다. Codex가 `main`의 `style.css`를 동시에 고치고 있었고, 루트 앱은 1인용 N4 도구라 급수 전환 구조가 없고, 루트 데이터 일부는 교재 진도에서 옮긴 것이라 판매물에 섞으면 안 된다. 그래서 코드·CSS·데이터·저장 키(`jlptpwa:v1`)·서비스워커 범위(`/pwa/`)를 모두 따로 둔다. 루트 파일은 건드리지 않았다.
+- **`main`에 병합하면 `/JLPT_Traning/pwa/`로 공개된다.** 배포 워크플로가 저장소 전체를 올리기 때문이다. 병합은 공개 배포와 같으므로 사용자 결정 사항이다.
+- **`core.js`에 순수 로직을 둔다**(UMD, Node 테스트 가능). 화면은 `app.js`. SRS는 SM-2 간소화이고 날짜 단위다(간격 1→3→×ease, 상한 365, 오답은 당일). 날짜는 `dayKey()`가 로컬 시각으로 만든다(`toISOString` 금지 — 루트 앱과 같은 이유). 숙달은 간격 21일 이상이다.
+- **오늘의 학습** = 기한이 된 복습 + 하루 새 항목 한도(기본 15, 단어 3 : 문법 1). 세션에서 틀린 항목은 끝에 한 번 더 나오고, 그때 맞히면 내일 다시 확인한다(간격·ease는 오르지 않음). 독해는 SRS에 넣지 않고 연습·모의고사에서만 낸다.
+- **문항 형식:** `vocab`는 `[단어, 읽기, 뜻, 품사]`, 문법은 `{id,p,q(＿＿ 하나),c[4],a,ko,ex}`, 독해는 지문+문제. 후리가나는 `{漢字|かな}`로 쓰고 N5·N4는 모든 한자에 필수, N3 이상은 없다(실전과 같게). 읽기 오답은 `wordReadingVariants`가 장음·촉음·탁점·요음을 바꿔 만들고, 오쿠리가나와 앞의 お·ご는 건드리지 않는다. `test/pwa-validate.js`가 형식·중복·후리가나·해설 길이·문항 풀 크기를 검사한다.
+- **모의고사**는 문자·어휘·문법·독해 축소판(`MOCK`)이고 청해는 없다. 제출 전에는 채점 표시가 없다. 안 푼 문제는 오답 노트에 넣지 않는다. 점수는 단순 정답률이며 실제 척도 점수가 아니라고 화면에 적었다. N1 문법이 12문항이 아니라 10문항인 것은 문법 풀(21개)이 1회분의 2배를 넘지 못했기 때문이다. 풀이 늘면 되돌린다.
+- **오프라인:** `sw.js`가 앱 셸과 다섯 급수 데이터를 설치 때 모두 받는다. 파일을 바꾸면 `VERSION`을 올려야 사용자 기기에 새 파일이 간다.
+- **외부 요청 0건이 요건이다.** 글꼴·분석·광고가 없고, 개인정보처리방침(`privacy.html`, 초안)도 그 전제로 썼다. E2E가 외부 요청을 검사한다.
+- **문항은 Claude와 GPT(Codex CLI)가 나눠 썼다.** N3~N1 확충과 N5·N4 검수·추가를 GPT에게 맡겼고, Claude가 검사기를 돌리고 표본을 읽어 반영했다. 원어민 검수는 아직 없다.
+- 테스트: `npm run test:pwa`. E2E는 PC의 Edge → Chrome → Playwright Chromium 순으로 찾는다.
+
 ## 한자 쓰기 연습 (the ✍️ button on the 한자 기초 tab)
 
 Asked for on 2026-10-23 ("한자를 내가 쓰는 그런것도 가능할까?"). **Say the honest thing first, and the screen does: JLPT is multiple choice, so handwriting is never tested.** This is here because writing a character is a different and stronger kind of recall than picking it off a list, and "반복해서 봐도 잘 안 외워진다" has come up twice. Don't let it drift into claiming exam value it doesn't have.
