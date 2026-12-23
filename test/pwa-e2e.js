@@ -247,6 +247,9 @@ async function answerOne(page, pickCorrect) {
       await page.locator(".choice").first().click();
       const pill = await page.innerHTML("#feedback .pill");
       assert.ok(!/[{}|]/.test(pill), "후리가나 표기가 그대로 보이면 안 됨: " + pill);
+      // 학습자 피드백: 다음 복습 안내는 항상, 틀렸으면 내가 고른 답 대비
+      assert.ok(await page.locator("#feedback .next-review").count(), "다음 복습 안내");
+      if (await page.locator("#feedback.bad").count()) assert.ok(await page.locator("#feedback .contrast").count(), "내가 고른 답 대비");
       await noOverflow(page, "문맥 어휘 문제");
     });
 

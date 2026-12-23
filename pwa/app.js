@@ -99,13 +99,13 @@
   }
 
   // ---------- 데이터 ----------
-  var dataCache = {};
+  var dataCache = {}, levelData = {};
   function loadLevel(level) {
     if (!dataCache[level]) {
       dataCache[level] = fetch("data/" + level + ".json").then(function (r) {
         if (!r.ok) throw new Error(r.status);
         return r.json();
-      }).catch(function (e) { delete dataCache[level]; throw e; });
+      }).then(function (d) { levelData[level] = d; return d; }).catch(function (e) { delete dataCache[level]; throw e; });
     }
     return dataCache[level];
   }
@@ -526,20 +526,57 @@
     if (isFill(q)) return C.kanaOf(q.prompt.replace("＿＿", q.choices[q.answer]));
     return "";
   }
-  function feedbackHtml(q, correct) {
+  // ---------- 학습자 관점의 피드백 ----------
+  // 틀렸을 때 '정답'만 보여 주면 같은 혼동을 또 한다. 내가 고른 것이 무엇이었는지 대비시켜 보여 준다.
+  function pickedContrast(q, picked) {
+    if (!(picked >= 0) || picked === q.answer) return "";
+    var choice = q.choices[picked], data = levelData[q.level];
+    if (q.kind === "vocab" && data) {
+      var field = q.mode === "reading" ? 1 : q.mode === "meaning" ? 2 : 0;
+      var hit = data.vocab.filter(function (v) { return v[field] === choice && v !== q.item; })[0];
+      if (hit) return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + h(hit[0]) +
+        (hit[0] !== hit[1] ? "（" + h(hit[1]) + "）" : "") + "</span> = " + h(hit[2]) + "</div>";
+      if (q.mode === "reading") return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + h(choice) +
+        "</span> — 이런 읽기의 말은 없어요. 장음·촉음·탁점을 한 글자씩 비교해 보세요.</div>";
+    }
+    if (isFill(q) || q.kind === "reading") return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + ruby(choice) + "</span> — 아래 해설에서 왜 안 되는지 확인하세요.</div>";
+    return "";
+  }
+  // 단어를 문장 속에서 한 번 더 보면 기억에 남는다: 그 단어가 정답인 문맥 문제의 문장을 예문으로 쓴다.
+  function exampleFor(q) {
+    var data = levelData[q.level];
+    if (q.kind !== "vocab" || !data || !data.ctx) return "";
+    var w = q.item[0];
+    var c = data.ctx.filter(function (x) { return C.plain(x.p) === w; })[0];
+    if (!c) return "";
+    return '<div class="example"><span class="tag">예문</span><span lang="ja">' + ruby(c.q.replace("＿＿", "<<" + c.c[c.a] + ">>")).replace("&lt;&lt;", "<b>").replace("&gt;&gt;", "</b>") +
+      '</span><div class="small muted">' + h(c.ko) + "</div></div>";
+  }
+  // 다음에 언제 다시 나오는지 알려 주면, 틀려도 '다시 기회가 있다'는 것을 알고 반복을 믿게 된다.
+  function nextReviewLine(q, correct) {
+    if (!(q.kind === "vocab" || isFill(q))) return "";
+    var c = S.cards[q.id];
+    if (!c) return "";
+    var n = C.daysBetween(today(), c.d), when = n <= 0 ? "오늘 다시" : n === 1 ? "내일" : n + "일 뒤";
+    var why = !correct ? "틀린 항목은 금방 다시 봐야 기억에 남아요." : n >= 21 ? "이제 오래 기억하는 단계예요." : n >= 7 ? "기억이 자리 잡고 있어요." : "맞힐수록 간격이 늘어납니다.";
+    if (q.retry && correct) { when = "내일"; why = "방금 다시 맞혔지만, 내일 한 번 더 확인해야 진짜 내 것이 돼요."; }
+    return '<div class="next-review">🗓 다음 복습: <b>' + when + "</b> · " + why + "</div>";
+  }
+  function feedbackHtml(q, correct, picked, inSession) {
     var body = "";
     if (q.kind === "vocab") {
-      body = '<div class="answer-line">' + revealLine(q) + "</div>";
+      body = '<div class="answer-line">' + revealLine(q) + "</div>" + pickedContrast(q, picked) + exampleFor(q);
     } else if (isFill(q)) {
       body = '<div class="small"><span class="pill primary" lang="ja">' + ruby(q.point) + "</span></div>" +
-        '<div class="ko-line">' + h(q.ko) + "</div>" + '<p class="ex">' + h(q.ex) + "</p>";
+        '<div class="ko-line">' + h(q.ko) + "</div>" + pickedContrast(q, picked) + '<p class="ex">' + h(q.ex) + "</p>";
     } else {
       body = (q.ko ? '<div class="ko-line">질문: ' + h(q.ko) + "</div>" : "") + '<p class="ex">' + h(q.ex) + "</p>" +
         '<details class="small" style="margin-top:8px"><summary>본문 번역 보기</summary><p>' + h(q.passage.ko) + "</p></details>";
     }
     var say = canSpeak && speechFor(q) ? ' <button type="button" class="say-btn" id="say">🔊 발음</button>' : "";
     return '<div class="feedback ' + (correct ? "ok" : "bad") + '" id="feedback" tabindex="-1"><h3>' +
-      (correct ? "정답이에요! 🎉" : "아쉬워요 · 정답은 " + (q.answer + 1) + "번") + say + "</h3>" + body + "</div>";
+      (correct ? "정답이에요! 🎉" : "아쉬워요 · 정답은 " + (q.answer + 1) + "번") + say + "</h3>" + body +
+      (inSession ? nextReviewLine(q, correct) : "") + "</div>";
   }
 
   function runSession(opt) {
@@ -591,7 +628,7 @@
         else b.classList.add("dim");
       });
       document.getElementById("prompt").innerHTML = promptHtml(q, true);
-      document.getElementById("fb").innerHTML = feedbackHtml(q, correct);
+      document.getElementById("fb").innerHTML = feedbackHtml(q, correct, i, true);
       var sayBtn = document.getElementById("say");
       if (sayBtn) sayBtn.addEventListener("click", function () { speak(speechFor(q)); });
       if (S.settings.tts) speak(speechFor(q));
@@ -915,7 +952,7 @@
         promptHtml(q, true) + '<div class="choices">' + q.choices.map(function (_, k) {
           return choiceHtml(q, k).replace('class="choice', 'disabled class="choice ' + (k === q.answer ? "correct" : k === a ? "wrong" : "dim"));
         }).join("") + "</div>" + (a < 0 ? '<p class="small muted">답하지 않은 문제입니다.</p>' : "") + "</div>" +
-        feedbackHtml(q, a === q.answer).replace(/<button[^>]*id="say"[^>]*>.*?<\/button>/, "");
+        feedbackHtml(q, a === q.answer, a, false).replace(/<button[^>]*id="say"[^>]*>.*?<\/button>/, "");
     }
     $view.querySelectorAll("#rnav button").forEach(function (b) {
       b.addEventListener("click", function () { show(+b.dataset.i); document.getElementById("rview").scrollIntoView({ behavior: "smooth", block: "start" }); });
@@ -948,7 +985,7 @@
         '<p style="margin-top:0">학습 기록은 <b>이 기기의 브라우저에만</b> 저장되며 서버로 전송되지 않습니다. 회원 가입·광고·분석 도구가 없습니다.</p>' +
         '<p><a href="privacy.html">개인정보처리방침</a></p>' +
         '<p class="muted">JLPT(日本語能力試験)는 국제교류기금과 일본국제교육지원협회가 시행하는 시험입니다. 이 앱은 해당 기관과 관계없는 독립 학습 도구이며, 모든 문항은 새로 작성한 연습 문제입니다.</p>' +
-        '<p class="muted" style="margin-bottom:0">버전 <span id="ver">1.1.0</span></p></div>';
+        '<p class="muted" style="margin-bottom:0">버전 <span id="ver">1.2.0</span></p></div>';
     document.getElementById("set-level").addEventListener("click", openLevelSheet);
     document.getElementById("set-new").addEventListener("change", function (e) { st.newPerDay = +e.target.value; if (save()) toast("저장했습니다."); });
     document.getElementById("set-goal").addEventListener("change", function (e) { st.goal = +e.target.value; if (save()) toast("저장했습니다."); });
