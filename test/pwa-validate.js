@@ -94,6 +94,55 @@ function check(level) {
     });
   });
 
+  // 청해: 기기 음성(TTS)이 읽으므로 글자로는 맞아도 소리로 틀리는 것을 잡는다.
+  // 숫자는 4時(よじ)·1日(ついたち)처럼 음성이 잘못 읽기 쉬워 후리가나로 읽기를 정해 둔다.
+  const LT = Core.LISTEN_TYPES;
+  const LISTEN_MAX = { n5: 230, n4: 290, n3: 380, n2: 440, n1: 500 }; // 들려주는 글 전체 글자 수(대략 30초~1분 반)
+  const lids = new Set(), lfirst = new Set(), ltypes = {};
+  function spokenOk(s, where) {
+    if (/[0-9０-９]/.test(String(s).replace(/\{([^|{}]+)\|([^|{}]+)\}/g, ""))) err(`${where}: 숫자는 {4時|よじ}처럼 읽기를 달아야 함 — ${s}`);
+    if (/[ａ-ｚＡ-Ｚ]/.test(Core.plain(s))) err(`${where}: 알파벳은 음성이 읽지 못함 — ${s}`); // 반각 알파벳은 rubyOk가 잡는다
+  }
+  function koOk(s, where) { if (!s || /[぀-ヿ]/.test(s)) err(`${where}: 번역 없음/일본어 섞임`); }
+  (d.listening || []).forEach((x, i) => {
+    const w = `listening[${i}] ${x.id}`, T = LT[x.t];
+    if (!x.id || lids.has(x.id)) err(`${w}: id 없음/중복`);
+    lids.add(x.id);
+    if (!T) return err(`${w}: 유형 t는 ${Object.keys(LT).join("/")} 중 하나`);
+    if (T.levels.indexOf(level) < 0) err(`${w}: ${x.t}는 ${level} 시험에 없는 유형`);
+    ltypes[x.t] = (ltypes[x.t] || 0) + 1;
+    const needSit = T.q === "both" || T.q === "after";
+    if (needSit !== !!x.sit) err(`${w}: sit(상황 설명)는 task·point·gist에만 있어야 함`);
+    if (!!T.q !== !!x.q) err(`${w}: q(질문)는 resp를 뺀 유형에만 있어야 함`);
+    if (x.sit) { rubyOk(x.sit, w + " sit"); spokenOk(x.sit, w + " sit"); }
+    if (x.q) { rubyOk(x.q, w + " q"); spokenOk(x.q, w + " q"); }
+    if (x.sit || x.q) koOk(x.qko, w + " qko");
+    else if (x.qko) err(`${w}: qko는 sit·q가 있을 때만`);
+    const s = x.s || [];
+    if (!Array.isArray(s) || s.length < T.lines[0] || s.length > T.lines[1]) err(`${w}: 대본 s는 ${T.lines[0]}~${T.lines[1]}줄`);
+    s.forEach((ln, k) => {
+      if (!Array.isArray(ln) || ln.length !== 3 || (ln[0] !== "F" && ln[0] !== "M")) return err(`${w} s${k + 1}: ["F"|"M", 일본어, 한국어]`);
+      if (!ln[1]) err(`${w} s${k + 1}: 대사 없음`);
+      rubyOk(ln[1], `${w} s${k + 1}`); spokenOk(ln[1], `${w} s${k + 1}`); koOk(ln[2], `${w} s${k + 1}`);
+    });
+    if ((x.t === "task" || x.t === "point") && new Set(s.map((ln) => ln[0])).size < 2) err(`${w}: 대화는 두 사람(F·M)이 말해야 함`);
+    if (s[0] && Array.isArray(s[0])) {
+      const k1 = Core.plain(s[0][1]);
+      if (lfirst.has(k1)) err(`${w}: 첫 대사가 다른 문항과 같음`);
+      lfirst.add(k1);
+    }
+    if (!Array.isArray(x.c) || x.c.length !== T.n) err(`${w}: 선택지는 ${T.n}개`);
+    else if (new Set(x.c.map(Core.plain)).size !== T.n) err(`${w}: 선택지 중복`);
+    (x.c || []).forEach((c, k) => { rubyOk(c, `${w} 선택지${k + 1}`); if (T.spoken) spokenOk(c, `${w} 선택지${k + 1}`); });
+    if (!Array.isArray(x.cko) || x.cko.length !== (x.c || []).length) err(`${w}: cko(선택지 번역)는 선택지와 같은 개수`);
+    else x.cko.forEach((c, k) => koOk(c, `${w} 선택지${k + 1} 번역`));
+    if (!Number.isInteger(x.a) || !(x.a >= 0 && x.a < (x.c || []).length)) err(`${w}: 정답 인덱스 ${x.a}`);
+    if (!x.ex || x.ex.length < 40) err(`${w}: 해설이 너무 짧음(${(x.ex || "").length}자)`);
+    const spoken = [x.sit, x.q].concat(s.map((ln) => ln[1])).concat(T.spoken ? x.c : []).filter(Boolean);
+    const len = spoken.reduce((n, t) => n + Core.plain(t).replace(/[ 　]/g, "").length, 0);
+    if (len > LISTEN_MAX[level]) err(`${w}: 들려주는 글이 너무 김(${len}자 > ${LISTEN_MAX[level]})`);
+  });
+
   // 실제로 문제를 만들어 보며 선택지가 4개·중복 없음·정답 포함인지 확인
   const rng = Core.rngFrom(7);
   (d.vocab || []).forEach((v) => {
@@ -104,15 +153,24 @@ function check(level) {
     });
   });
   const counts = { vocab: (d.vocab || []).length, ctx: (d.ctx || []).length, grammar: (d.grammar || []).length, reading: (d.reading || []).length,
-    readingQ: (d.reading || []).reduce((s, r) => s + r.qs.length, 0) };
+    readingQ: (d.reading || []).reduce((s, r) => s + r.qs.length, 0), listening: (d.listening || []).length, ltypes };
   // 정답이 혼자 가장 긴 독해 문항이 많으면 지문을 안 읽고 "가장 긴 것"을 골라도 맞힌다(우연이면 약 25%).
   const rqs = (d.reading || []).flatMap((r) => r.qs);
   const longest = rqs.filter((q) => { const L = q.c.map((c) => c.length), m = Math.max(...L); return L[q.a] === m && L.filter((x) => x === m).length === 1; }).length;
   if (rqs.length >= 10 && longest / rqs.length > 0.35)
     err(`독해 정답이 혼자 가장 긴 문항 ${longest}/${rqs.length} — 35% 이하로(오답을 늘리거나 정답을 다듬기)`);
+  // 청해도 같은 기준: 4지선다는 35%, 3지선다(우연이면 33%)는 45% 이하
+  [4, 3].forEach((n) => {
+    const items = (d.listening || []).filter((x) => (x.c || []).length === n);
+    const lg = items.filter((x) => { const L = x.c.map((c) => Core.plain(c).length), m = Math.max(...L); return L[x.a] === m && L.filter((y) => y === m).length === 1; }).length;
+    const cap = n === 4 ? 0.35 : 0.45;
+    if (items.length >= 10 && lg / items.length > cap) err(`청해 ${n}지선다에서 정답이 혼자 가장 긴 문항 ${lg}/${items.length} — ${cap * 100}% 이하로`);
+  });
   const bp = Core.MOCK[level];
-  if (counts.vocab < bp.vocab * 2 || counts.grammar < bp.grammar * 2 || counts.reading < bp.reading + 1)
-    err(`모의고사 1회분의 2배(어휘 ${bp.vocab * 2}, 문법 ${bp.grammar * 2}, 지문 ${bp.reading + 1})에 못 미침`);
+  if (counts.vocab < bp.vocab * 2 || counts.grammar < bp.grammar * 2 || counts.reading < bp.reading + 1 || counts.listening < bp.listening * 2)
+    err(`모의고사 1회분의 2배(어휘 ${bp.vocab * 2}, 문법 ${bp.grammar * 2}, 지문 ${bp.reading + 1}, 청해 ${bp.listening * 2})에 못 미침`);
+  const mix = Core.MOCK_LISTEN[level];
+  Object.keys(mix).forEach((t) => { if ((ltypes[t] || 0) < mix[t] * 2) err(`청해 ${t}가 ${ltypes[t] || 0}개 — 모의고사 1회분의 2배(${mix[t] * 2}개) 이상 필요`); });
   return { errs, counts };
 }
 
@@ -121,7 +179,8 @@ const levels = process.argv.slice(2).length ? process.argv.slice(2) : Core.LEVEL
 let bad = 0;
 levels.forEach((l) => {
   const { errs, counts } = check(l);
-  console.log(`${l}: 단어 ${counts.vocab} · 문맥 ${counts.ctx} · 문법 ${counts.grammar} · 지문 ${counts.reading}(문제 ${counts.readingQ}) — ${errs.length ? errs.length + "건 오류" : "OK"}`);
+  const lt = Core.LISTEN_ORDER.filter((t) => counts.ltypes[t]).map((t) => t + " " + counts.ltypes[t]).join("·");
+  console.log(`${l}: 단어 ${counts.vocab} · 문맥 ${counts.ctx} · 문법 ${counts.grammar} · 지문 ${counts.reading}(문제 ${counts.readingQ}) · 청해 ${counts.listening}${lt ? "(" + lt + ")" : ""} — ${errs.length ? errs.length + "건 오류" : "OK"}`);
   errs.slice(0, 40).forEach((e) => console.log("  ✗ " + e));
   bad += errs.length;
 });

@@ -283,6 +283,56 @@
     });
   }
 
+  // ---------- 청해 (음성 파일 없이 기기의 일본어 음성 합성으로 들려준다) ----------
+  // 유형 이름은 실제 시험의 もんだい: task 과제 이해 · point 포인트 이해 · gist 개요 이해 · utter 발화 표현 · resp 즉시 응답.
+  // q: 질문을 언제 읽는가 — both 대화 앞뒤(시험지에도 인쇄) · after 대화 뒤에만(소리로만) · first 맨 앞(발화 표현의 상황).
+  // spoken: 선택지를 소리로만 들려주는 유형. 시험지에는 번호만 있으므로 앱도 답하기 전에는 번호만 보여 준다.
+  var LISTEN_TYPES = {
+    task: { n: 4, q: "both", spoken: false, lines: [2, 12], levels: ["n5", "n4", "n3", "n2", "n1"] },
+    point: { n: 4, q: "both", spoken: false, lines: [2, 12], levels: ["n5", "n4", "n3", "n2", "n1"] },
+    gist: { n: 4, q: "after", spoken: true, lines: [1, 10], levels: ["n3", "n2", "n1"] },
+    utter: { n: 3, q: "first", spoken: true, lines: [0, 0], levels: ["n5", "n4", "n3"] },
+    resp: { n: 3, q: null, spoken: true, lines: [1, 1], levels: ["n5", "n4", "n3", "n2", "n1"] }
+  };
+  var LISTEN_ORDER = ["task", "point", "gist", "utter", "resp"]; // 시험에 나오는 순서
+  var NUM_KANA = ["いち", "に", "さん", "よん"]; // 선택지 번호를 읽는 법 (시험 음성처럼 4는 よん)
+  function listeningId(level, x) { return "l:" + level + ":" + x.id; }
+  // 음성으로 읽을 글: 후리가나가 달린 말은 그 읽기로 읽힌다(一日·何で·4時처럼 음성이 잘못 읽기 쉬운 말을 막는다).
+  // N5·N4 글의 띄어쓰기는 화면용이라 음성에서는 뺀다 — 남겨 두면 어절마다 끊어 읽는다.
+  function ttsText(s) { return kanaOf(s).replace(/[ 　]+/g, ""); }
+  function buildListeningQuestion(level, x, rng) {
+    var order = shuffle([0, 1, 2, 3].slice(0, x.c.length), rng);
+    return {
+      id: listeningId(level, x), kind: "listening", mode: x.t, level: level,
+      prompt: x.q || "", promptLang: "ja", ruby: true,
+      choices: order.map(function (i) { return x.c[i]; }), choiceLang: "ja",
+      ck: order.map(function (i) { return x.cko[i]; }), // 선택지 번역(같은 순서로 섞는다)
+      answer: order.indexOf(x.a), ex: x.ex, ko: x.qko || "",
+      lis: { t: x.t, sit: x.sit || "", q: x.q || "", s: x.s || [] }
+    };
+  }
+  // 들려줄 순서. 선택지까지 섞인 순서대로 읽으므로, 같은 문제를 다시 풀어도 번호로 외울 수 없다.
+  // sp: N 해설 · F 여자 · M 남자. gap: 이 말 뒤에 쉬는 시간(ms, 보통 속도 기준).
+  function listeningParts(q) {
+    var L = q.lis, T = LISTEN_TYPES[L.t], out = [];
+    function add(sp, role, text, gap, extra) {
+      var p = { sp: sp, role: role, text: ttsText(text), gap: gap };
+      if (extra) Object.keys(extra).forEach(function (k) { p[k] = extra[k]; });
+      out.push(p);
+    }
+    if (L.sit) add("N", "sit", L.sit, 600);
+    if (L.q && (T.q === "both" || T.q === "first")) add("N", "q", L.q, 1000);
+    L.s.forEach(function (ln, i) { add(ln[0], "line", ln[1], 450, { li: i }); });
+    if (L.q && (T.q === "both" || T.q === "after")) add("N", "q", L.q, 1000);
+    if (T.spoken) {
+      // 즉시 응답은 말을 건 사람의 상대가 대답한다
+      var sp = L.t === "resp" ? (L.s[0][0] === "F" ? "M" : "F") : "N";
+      q.choices.forEach(function (c, i) { add(sp, "choice", NUM_KANA[i] + "、" + c, 800, { ci: i }); });
+    }
+    if (out.length) out[out.length - 1].gap = 0;
+    return out;
+  }
+
   // ---------- 오늘의 학습 큐 ----------
   // 복습 기한이 된 카드 먼저, 그다음 새 항목. 독해는 지문 단위라 SRS 대상에서 뺀다.
   function dailyQueue(level, data, cards, today, newLimit, rng, maxReviews) {
@@ -359,15 +409,24 @@
     });
   }
 
-  // ---------- 모의고사 구성 (실제 시험의 축소판. 청해는 미포함) ----------
+  // ---------- 모의고사 구성 (실제 시험의 축소판) ----------
+  // 청해는 문항마다 1분 남짓 걸려 8문항에 10분을 더했다.
   var MOCK = {
-    n5: { minutes: 30, vocab: 16, grammar: 10, reading: 3 },
-    n4: { minutes: 35, vocab: 18, grammar: 12, reading: 3 },
-    n3: { minutes: 40, vocab: 18, grammar: 12, reading: 3 },
-    n2: { minutes: 45, vocab: 18, grammar: 12, reading: 3 },
-    n1: { minutes: 50, vocab: 18, grammar: 12, reading: 3 }
+    n5: { minutes: 40, vocab: 16, grammar: 10, reading: 3, listening: 8 },
+    n4: { minutes: 45, vocab: 18, grammar: 12, reading: 3, listening: 8 },
+    n3: { minutes: 50, vocab: 18, grammar: 12, reading: 3, listening: 8 },
+    n2: { minutes: 55, vocab: 18, grammar: 12, reading: 3, listening: 8 },
+    n1: { minutes: 60, vocab: 18, grammar: 12, reading: 3, listening: 8 }
   };
-  // 실제 JLPT 합격 기준(총점/180). 앱 모의고사는 청해가 없어 환산하지 않고 참고로만 보여 준다.
+  // 청해 8문항의 유형 구성 — 그 급수 시험에 있는 もんだい만, 실제 비중에 가깝게
+  var MOCK_LISTEN = {
+    n5: { task: 2, point: 2, utter: 2, resp: 2 },
+    n4: { task: 2, point: 2, utter: 2, resp: 2 },
+    n3: { task: 2, point: 2, gist: 1, utter: 1, resp: 2 },
+    n2: { task: 2, point: 2, gist: 2, resp: 2 },
+    n1: { task: 2, point: 2, gist: 2, resp: 2 }
+  };
+  // 실제 JLPT 합격 기준(총점/180). 앱 모의고사는 축소판이라 환산하지 않고 참고로만 보여 준다.
   var PASS = { n5: 80, n4: 90, n3: 95, n2: 90, n1: 100 };
 
   function buildMock(level, data, rng) {
@@ -399,6 +458,15 @@
       buildReadingQuestions(level, passages[i], rng).forEach(function (q) { q.section = "reading"; qs.push(q); });
       count++;
     }
+    // 청해는 실제 시험처럼 마지막에, もんだい 순서대로. 어느 유형이 모자라면 다른 유형으로 채운다.
+    var lpool = data.listening || [], mix = MOCK_LISTEN[level] || {}, picked = [], used = {};
+    Object.keys(mix).forEach(function (t) {
+      shuffle(lpool.filter(function (x) { return x.t === t; }), rng).slice(0, mix[t]).forEach(function (x) { picked.push(x); used[x.id] = 1; });
+    });
+    shuffle(lpool.filter(function (x) { return !used[x.id]; }), rng).slice(0, Math.max(0, (bp.listening || 0) - picked.length))
+      .forEach(function (x) { picked.push(x); });
+    picked.slice(0, bp.listening || 0).sort(function (a, b) { return LISTEN_ORDER.indexOf(a.t) - LISTEN_ORDER.indexOf(b.t); })
+      .forEach(function (x) { var q = buildListeningQuestion(level, x, rng); q.section = "listening"; qs.push(q); });
     return { level: level, minutes: bp.minutes, questions: qs };
   }
 
@@ -430,7 +498,9 @@
   }
 
   var api = {
-    LEVELS: LEVELS, LEVEL_LABEL: LEVEL_LABEL, MOCK: MOCK, PASS: PASS,
+    LEVELS: LEVELS, LEVEL_LABEL: LEVEL_LABEL, MOCK: MOCK, MOCK_LISTEN: MOCK_LISTEN, PASS: PASS,
+    LISTEN_TYPES: LISTEN_TYPES, LISTEN_ORDER: LISTEN_ORDER, listeningId: listeningId, ttsText: ttsText,
+    buildListeningQuestion: buildListeningQuestion, listeningParts: listeningParts,
     dayKey: dayKey, addDays: addDays, daysBetween: daysBetween,
     rngFrom: rngFrom, shuffle: shuffle,
     escapeHtml: escapeHtml, rubyHtml: rubyHtml, plain: plain, kanaOf: kanaOf,
