@@ -140,8 +140,6 @@ main { max-width: 720px; margin: 0 auto; padding: 8px 16px 24px; outline: none; 
 .stat-tile b { display: block; font-size: 22px; font-weight: 800; }
 .stat-tile span { font-size: 12px; color: var(--muted); }
 
-.ring { --p: 0; width: 64px; height: 64px; border-radius: 50%; background: conic-gradient(var(--primary) calc(var(--p) * 1%), var(--surface-2) 0); display: grid; place-items: center; flex: none; }
-.ring::before { content: attr(data-label); width: 50px; height: 50px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
 
 .progress { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; display: flex; }
 .progress i { display: block; height: 100%; }
@@ -178,7 +176,6 @@ main { max-width: 720px; margin: 0 auto; padding: 8px 16px 24px; outline: none; 
 .q-instr { font-size: 14px; color: var(--muted); margin: 0 0 8px; }
 .q-word { font-size: 44px; font-weight: 700; text-align: center; margin: 14px 0 6px; line-height: 1.25; word-break: keep-all; }
 .q-word.ko { font-family: var(--font-ko); font-size: 30px; }
-.q-sub { text-align: center; color: var(--muted); min-height: 1.5em; font-size: 15px; }
 .q-sentence { font-size: 20px; line-height: 2.1; margin: 6px 0 2px; }
 .q-sentence rt, .passage rt { font-size: .5em; color: var(--muted); }
 .blank { display: inline-block; min-width: 3.2em; border-bottom: 2px solid var(--primary); margin: 0 3px; text-align: center; color: var(--primary); font-weight: 700; line-height: 1.4; }
@@ -390,3 +387,22 @@ button.lline { cursor: pointer; }
 .ltip { margin: 8px 4px 0; line-height: 1.6; }
 .account-entry .topbar-actions,
 .account-entry .tabbar { display: none; }
+
+/* ---------- 문항 신고 ---------- */
+.report-line { margin-top: 10px; text-align: right; }
+.report-line .link-btn { min-height: 40px; font-size: 13px; }
+.report-types { border: 0; margin: 0 0 14px; padding: 0; }
+.report-types label { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.report-types input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+/* 16px 미만이면 iPhone이 입력할 때 화면을 확대한다 */
+#report-text { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 8px; padding: 12px; font: inherit; font-size: 16px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; resize: vertical; }
+.report-btns { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+
+/* 해설: 왜 정답 → 내가 고른 답 → 다른 보기 */
+.feedback .contrast b { color: var(--bad); }
+.feedback .contrast s { color: var(--muted); margin-right: 2px; }
+.feedback .ex .tag, .feedback .contrast .tag { display: block; margin: 0 0 2px; font-size: 12px; }
+.feedback .ex.rest { color: var(--muted); font-size: 14px; }
+.feedback .mates { margin-top: 10px; font-size: 14px; line-height: 1.7; }
+.hero .streak { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.hero .counts small { font-size: 15px; font-weight: 600; opacity: .85; }

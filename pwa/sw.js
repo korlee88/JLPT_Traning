@@ -2,7 +2,7 @@
  * 전략: 앱 셸·문항은 설치 때 모두 받아 두고, 그 버전의 캐시에서만 내준다(캐시 우선, 뒤에서 갱신하지 않음).
  * 예전에는 요청 때마다 뒤에서 받아 현재 캐시를 덮었는데, 그러면 새 워커가 켜지기 전에도 옛 화면 코드에
  * 새 배포의 문항 파일이 섞였다(GPT 리뷰 2026-12-24 #8). 새 파일은 새 VERSION의 설치 단계로만 들어온다. */
-var VERSION = "ns-1.3.3";
+var VERSION = "ns-1.5.0";
 var ASSETS = [
   "./", "index.html", "app.css", "core.js", "sync.js", "app.js", "manifest.webmanifest", "privacy.html",
   "icons/book-sun.svg", "icons/book-sun-192.png", "icons/book-sun-512.png",

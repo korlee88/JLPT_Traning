@@ -41,6 +41,8 @@ npm test
 
 PowerShell에서 `C:\Users\ASUS\Desktop\AI\App\05.Persnal\260912_JLPT\JLPT_Traning`으로 이동한 뒤 `python -m http.server 8000`을 실행하고, 브라우저에서 http://localhost:8000/pwa/ 를 엽니다.
 
+문항 신고 모아 보기: `python tools/reports.py --db <learning.sqlite3>` 또는 `--file <내보낸 신고.json>`, 고친 뒤 `--done <문항 id>`.
+
 테스트: `npm run test:pwa` (문항 검사 → 로직 단위 테스트 → Edge/Chrome으로 390px·320px·오프라인 화면 흐름).
 판매 준비 상태는 [docs/SALES_CHECKLIST.md](./docs/SALES_CHECKLIST.md), GPT 검토 지시는 [docs/GPT_REVIEW.md](./docs/GPT_REVIEW.md)에 있습니다.
 

@@ -22,6 +22,9 @@ SESSION_SECONDS = 30 * 24 * 60 * 60
 USERNAME = re.compile(r"[a-z0-9_.-]{3,32}")
 NICKNAME = re.compile(r"[a-zA-Z0-9가-힣_-]{2,16}")
 MAX_BODY = 2 * 1024 * 1024
+REPORT_ID = re.compile(r"[a-z0-9-]{8,40}")
+REPORT_FIELDS = {"at": 40, "ver": 20, "qid": 120, "level": 4, "kind": 20, "mode": 20, "prompt": 300, "answer": 300, "picked": 300, "type": 20, "text": 500}
+MAX_REPORTS_PER_USER = 2000
 
 
 def password_hash(password, salt):
@@ -161,7 +164,35 @@ class Handler(SimpleHTTPRequestHandler):
                 if not account:
                     return self.reply(401, {"error": "sign_in"})
                 return self.update_leaderboard(db, account["id"], body)
+            if self.path == "/api/reports":
+                return self.save_reports(db, body)
             self.reply(404, {"error": "not_found"})
+
+    def save_reports(self, db, body):
+        """Store content-error reports; resending the same report is harmless."""
+        account = self.account(db)
+        if not account:
+            return self.reply(401, {"error": "sign_in"})
+        reports = body.get("reports")
+        if not isinstance(reports, list) or not 0 < len(reports) <= 50 or not all(self.valid_report(r) for r in reports):
+            return self.reply(400, {"error": "invalid"})
+        now = int(time.time())
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            count = db.execute("SELECT COUNT(*) FROM reports WHERE user_id=?", (account["id"],)).fetchone()[0]
+            if count + len(reports) > MAX_REPORTS_PER_USER:
+                return self.reply(429, {"error": "rate"})
+            db.executemany(
+                "INSERT OR IGNORE INTO reports(user_id, rid, data, received_at) VALUES (?, ?, ?, ?)",
+                [(account["id"], r["rid"], json.dumps({k: r[k] for k in ("rid", *REPORT_FIELDS)}, ensure_ascii=True), now)
+                 for r in reports],
+            )
+        self.reply(200, {"saved": [r["rid"] for r in reports]})
+
+    @staticmethod
+    def valid_report(report):
+        return (isinstance(report, dict) and isinstance(report.get("rid"), str) and bool(REPORT_ID.fullmatch(report["rid"]))
+                and all(isinstance(report.get(k), str) and len(report[k]) <= size for k, size in REPORT_FIELDS.items()))
 
     @staticmethod
     def reject_constant(value):
@@ -296,6 +327,8 @@ def main():
             CREATE TABLE IF NOT EXISTS backup_history(user_id INTEGER NOT NULL REFERENCES users(id), revision INTEGER NOT NULL, state TEXT NOT NULL,
                 saved_at INTEGER NOT NULL, PRIMARY KEY(user_id, revision));
             CREATE TABLE IF NOT EXISTS leaderboard_profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id), nickname TEXT NOT NULL COLLATE NOCASE UNIQUE);
+            CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), rid TEXT NOT NULL,
+                data TEXT NOT NULL, received_at INTEGER NOT NULL, done_at INTEGER, UNIQUE(user_id, rid));
         """)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2

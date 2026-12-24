@@ -168,6 +168,9 @@ async function answerOne(page, pickCorrect) {
       await page.locator(".choice").first().click();
       await page.waitForSelector("#feedback");
       assert.ok(await inViewport(page, "#next"), "긴 지문에서도 다음 버튼이 화면 안");
+      await page.waitForTimeout(700); // 부드러운 스크롤이 끝난 뒤
+      const gap = await page.evaluate(() => document.getElementById("next-bar").getBoundingClientRect().top - document.getElementById("feedback").getBoundingClientRect().top);
+      assert.ok(gap >= 60, `해설 첫머리가 다음 버튼에 가리지 않는다 (${Math.round(gap)}px)`);
       await page.click("#quit");
       await page.goto(BASE + "#/settings");
       await page.click("#set-furi");
@@ -211,6 +214,62 @@ async function answerOne(page, pickCorrect) {
       await noOverflow(page, "모의고사 결과");
     });
 
+    await step("문항 신고: 모의고사 다시 보기와 학습 중에 적고, 설정에서 내보내고 비운다", async () => {
+      const reports = () => page.evaluate(() => JSON.parse(localStorage.getItem("jlptpwa:reports") || "[]"));
+      // 바로 앞 단계의 결과 화면(틀린 문제 다시 보기)에서 신고한다
+      await page.click("[data-report]");
+      await page.waitForSelector("#sheet[open]");
+      await page.fill("#report-text", "   ");
+      await page.click("#report-form .btn:not(.secondary)");
+      assert.strictEqual((await reports()).length, 0, "빈칸만 적으면 저장하지 않는다");
+      await page.check('#report-form input[value="typo"]');
+      await page.fill("#report-text", "읽기가 <b>이상</b>해요");
+      await page.setViewportSize(SMALL);
+      await noOverflow(page, "신고 창 320px");
+      assert.ok(await inViewport(page, "#report-cancel"), "320px에서 신고 창 버튼이 화면 안");
+      await page.setViewportSize(PHONE);
+      await page.click("#report-form .btn:not(.secondary)");
+      await page.waitForSelector("#sheet:not([open])", { state: "attached" });
+      const first = (await reports())[0];
+      assert.strictEqual(first.type, "typo");
+      assert.strictEqual(first.text, "읽기가 <b>이상</b>해요");
+      assert.ok(first.qid && first.prompt && first.answer && first.ver, "문항 정보가 자동으로 붙는다");
+      assert.ok(!/[{}|]/.test(first.prompt + first.answer), "후리가나 표기는 풀어서 남긴다");
+      // 학습 중: 신고 창에서 Enter·숫자를 눌러도 뒤의 문제가 넘어가지 않는다
+      await page.goto(BASE + "#/practice");
+      await page.click('#pk [data-v="grammar"]');
+      await page.click("#pstart");
+      await page.waitForSelector(".choice:not([disabled])");
+      assert.strictEqual(await page.locator("[data-report]").count(), 0, "답하기 전에는 신고 버튼이 없다");
+      await page.locator(".choice").first().click();
+      const count = await page.textContent(".session-bar .count");
+      const picked = await page.evaluate(() => window.Core.plain(document.querySelector(".choice.wrong, .choice.correct").textContent));
+      await page.click("#feedback [data-report]");
+      await page.fill("#report-text", "2번도");
+      await page.press("#report-text", "Enter");
+      await page.keyboard.type("답 같아요");
+      await page.focus("#sheet input[type=radio]");
+      await page.keyboard.press("1");
+      assert.strictEqual(await page.textContent(".session-bar .count"), count, "문제가 넘어가지 않는다");
+      await page.click("#report-form .btn:not(.secondary)");
+      const second = (await reports())[1];
+      assert.strictEqual(second.text, "2번도\n답 같아요");
+      assert.strictEqual(second.kind, "grammar");
+      assert.ok(second.picked && picked, "내가 고른 답이 남는다");
+      assert.ok(await page.isVisible("#next"), "신고 뒤 학습을 이어 간다");
+      await page.click("#quit");
+      // 설정: 건수 → 내보내기 → 비우기
+      await page.goto(BASE + "#/settings");
+      assert.strictEqual(await page.textContent("#report-count"), "2");
+      await noOverflow(page, "설정 신고 칸");
+      const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#report-exp")]);
+      const out = JSON.parse(fs.readFileSync(await dl.path(), "utf8"));
+      assert.deepStrictEqual(out.reports, await reports(), "파일에 신고가 그대로 담긴다");
+      await page.click("#report-clear");
+      assert.strictEqual((await reports()).length, 0);
+      assert.ok(!(await page.isVisible("#report-box")), "비우면 칸이 사라진다");
+    });
+
     await step("모의고사 이어 풀기: 새로고침해도 답안·표시·보던 문제가 남고, 제출하면 지워진다", async () => {
       await page.goto(BASE + "#/home"); // 결과 화면도 주소가 #/mock이라 같은 주소로는 다시 그려지지 않는다
       await page.waitForSelector(".hero");
@@ -250,7 +309,7 @@ async function answerOne(page, pickCorrect) {
       assert.strictEqual(await page.locator("#fc-wrap .bars.fc .b").count(), 14, "2주 복습 예측");
     });
 
-    await step("반복 학습: 약점 카드 집중 복습, 7일 예측, 세션 ✕는 확인 후 나간다", async () => {
+    await step("반복 학습: 약점 카드 집중 복습, 탭과 겹치는 버튼 없음, 세션 ✕는 확인 후 나간다", async () => {
       // N5 단어 하나를 4번 잊은 카드로 만든다
       await page.evaluate(async () => {
         const d = await window.__app.loadLevel("n5"), v = d.vocab[0], s = window.__app.state();
@@ -261,7 +320,10 @@ async function answerOne(page, pickCorrect) {
       await page.goto(BASE + "#/home");
       await page.reload();
       await page.waitForSelector("#start-leech");
-      assert.strictEqual(await page.locator(".bars.fc .b").count(), 7, "홈의 7일 예측");
+      // 하단 탭과 같은 곳으로 가는 버튼을 본문에 또 두지 않는다
+      const tabs = await page.$$eval("#tabbar a", (as) => as.map((a) => a.getAttribute("href")));
+      const dup = (await page.$$eval("#view a[href]", (as) => as.map((a) => a.getAttribute("href")))).filter((x) => tabs.includes(x));
+      assert.deepStrictEqual(dup, [], "하단 탭과 겹치는 홈 링크");
       // 흰 글자가 놓이는 카드: 배경 선언이 무효(예: 3색 color-mix)면 글자가 사라진다
       assert.notStrictEqual(await page.evaluate(() => getComputedStyle(document.querySelector(".hero")).backgroundImage), "none", "홈 카드 배경");
       await noOverflow(page, "홈(약점 카드·예측)");
@@ -365,7 +427,15 @@ async function answerOne(page, pickCorrect) {
       assert.ok(!/[{}|]/.test(pill), "후리가나 표기가 그대로 보이면 안 됨: " + pill);
       // 학습자 피드백: 다음 복습 안내는 항상, 틀렸으면 내가 고른 답 대비
       assert.ok(await page.locator("#feedback .next-review").count(), "다음 복습 안내");
-      if (await page.locator("#feedback.bad").count()) assert.ok(await page.locator("#feedback .contrast").count(), "내가 고른 답 대비");
+      assert.match(await page.textContent("#feedback .ex"), /왜 정답일까요/);
+      const fb = await page.textContent("#feedback");
+      assert.ok(!/아래 해설/.test(fb), "설명 대신 떠넘기는 문구가 없다");
+      // 이유가 문항 해설에 있으면 고른 답 상자에 그 말이 나온다
+      const n5 = require("../pwa/data/n5.json"), Core = require("../pwa/core.js");
+      const chosen = await page.locator(".choice.wrong").count() ? await page.$eval(".choice.wrong", (b) => { const c = b.cloneNode(true); c.querySelectorAll("rt, .no").forEach((e) => e.remove()); return c.textContent.trim(); }) : "";
+      const item = chosen && n5.ctx.find((x) => fb.includes(x.ko));
+      const want = item ? Core.splitExplanation(item.ex, item.c, item.a, item.c.findIndex((c) => Core.plain(c) === chosen)) : { mine: "" };
+      if (want.mine) assert.ok((await page.textContent("#feedback .contrast")).includes(want.mine), "내가 고른 답의 이유");
       await noOverflow(page, "문맥 어휘 문제");
     });
 
@@ -386,7 +456,7 @@ async function answerOne(page, pickCorrect) {
       await page.goto(BASE + "#/practice");
       await page.reload();
       await page.click('#pk [data-v="listening"]');
-      assert.match(await page.textContent("#lis-note"), /일본어 음성으로/);
+      assert.match(await page.textContent("#kind-tip"), /일본어 음성으로/);
       await page.click('#pc [data-v="5"]');
       await page.click("#pstart");
       await page.waitForSelector("#lplay");
@@ -470,7 +540,7 @@ async function answerOne(page, pickCorrect) {
       await page.goto(BASE + "#/practice");
       await page.reload();
       await page.click('#pk [data-v="listening"]');
-      assert.match(await page.textContent("#lis-note"), /일본어 음성이 없어/);
+      assert.match(await page.textContent("#kind-tip"), /일본어 음성이 없어/);
       await page.click('#pc [data-v="5"]');
       await page.click("#pstart");
       await page.waitForSelector(".q-card");
@@ -514,7 +584,8 @@ async function answerOne(page, pickCorrect) {
       await page.waitForSelector("#timer");
       assert.match(await page.textContent(".exam-head"), /청해/, "보던 청해 문제로 돌아온다");
       assert.strictEqual(await page.locator(".q-card .choice.picked").count(), 1, "청해 답안 복원");
-      await page.click("#msubmit");
+      assert.strictEqual(await page.locator("#view button", { hasText: "제출" }).count(), 1, "마지막 문제에도 제출 버튼은 하나");
+      await page.click("#mnext");
       await page.waitForSelector(".result-score");
       assert.ok((await page.locator(".sec-row").allTextContents()).some((t) => /청해/.test(t)), "결과에 청해 구간");
       await page.locator("#rnav button").nth(total - 1).click();

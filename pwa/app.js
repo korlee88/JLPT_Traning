@@ -5,7 +5,7 @@
   var syncAccount = window.StudySync;
   var KEY = "jlptpwa:v1";
   var RECOVERY_KEY = syncAccount.scope("jlptpwa:before-import");
-  var APP_VERSION = "1.3.3"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
+  var APP_VERSION = "1.5.0"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
   var LEVEL_INFO = {
     n5: "기초 · 히라가나·기본 단어와 문형",
     n4: "초급 · 일상 회화와 기본 문법",
@@ -487,55 +487,38 @@
       var q = C.dailyQueue(level, data, S.cards, today(), newLeft, undefined, revLeft);
       var prog = C.levelProgress(level, data, S.cards);
       var streak = C.streak(S.daily, today());
-      var goalPct = Math.min(100, pct(d.a, S.settings.goal));
       var ctxN = (data.ctx || []).length;
-      var totalItems = data.vocab.length + data.grammar.length + ctxN;
-      var mastered = prog.vocab.mastered + prog.grammar.mastered + prog.ctx.mastered;
       var todo = q.due.length + q.fresh.length;
       var leechN = C.leeches(level, S.cards).length;
-      var fc = C.forecast(level, S.cards, today(), 7);
       var saved = loadSavedMock();
       $view.innerHTML =
         (saved ? '<a class="card resume-card row between" href="#/mock" id="home-resume"><div><b>풀던 모의고사 이어서 풀기</b><div class="small muted">' +
           C.LEVEL_LABEL[saved.level] + " · " + answeredCount(saved) + " / " + saved.questions.length + "문제 답함 · 남은 시간 " + fmtClock(Math.round(saved.remaining)) +
           '</div></div><span class="chev" aria-hidden="true">›</span></a>' : "") +
         '<section class="hero" aria-label="오늘의 학습">' +
-          "<h2>오늘의 학습 · " + C.LEVEL_LABEL[level] + "</h2>" +
+          '<div class="row between"><h2>오늘의 학습 · ' + C.LEVEL_LABEL[level] + "</h2>" + (streak ? '<span class="streak">🔥 ' + streak + "일 연속</span>" : "") + "</div>" +
           "<p>" + (todo ? "기억이 흐려지기 전에 복습하고, 새 항목을 익혀요." : "오늘 할 일을 모두 끝냈어요. 대단해요!") + "</p>" +
           '<div class="counts"><div><b id="due-count">' + q.due.length + "</b><span>복습</span></div>" +
           '<div><b id="new-count">' + q.fresh.length + "</b><span>새 항목</span></div>" +
-          "<div><b>" + d.a + "</b><span>오늘 푼 문제</span></div></div>" +
+          "<div><b>" + d.a + '<small> / ' + S.settings.goal + "</small></b><span>오늘 푼 문제 / 목표</span></div></div>" +
           (todo ? '<button class="btn" id="start-daily">학습 시작 →</button>'
                 : '<div class="done">✓ 완료 · 연습 탭에서 더 풀 수 있어요</div>') +
         "</section>" +
         '<div id="hint-slot"></div>' +
-        '<div class="grid-3" style="margin-top:12px">' +
-          '<div class="stat-tile"><b>' + streak + '일</b><span>연속 학습</span></div>' +
-          '<div class="stat-tile"><b>' + pct(mastered, totalItems) + '%</b><span>' + C.LEVEL_LABEL[level] + " 숙달</span></div>" +
-          '<div class="stat-tile"><b>' + Object.keys(S.wrong).filter(function (k) { return S.wrong[k].lv === level; }).length + "</b><span>오답 노트</span></div>" +
-        "</div>" +
-        '<div class="card" style="margin-top:12px"><div class="row between"><div><b>오늘 목표</b><div class="small muted">' +
-          d.a + " / " + S.settings.goal + "문제</div></div>" +
-          '<div class="ring" style="--p:' + goalPct + '" data-label="' + goalPct + '%" role="img" aria-label="오늘 목표 ' + goalPct + '퍼센트 달성"></div></div></div>' +
         (q.dueCount > q.due.length ? '<p class="small muted" style="margin:8px 4px 0">' + (q.due.length
           ? "밀린 복습 " + q.dueCount + "개 중 급한 " + q.due.length + "개만 오늘 냅니다(하루 " + C.REVIEW_CAP + "개까지). 나머지는 내일로 넘어갑니다."
           : "오늘 복습 상한 " + C.REVIEW_CAP + "개를 채웠어요. 남은 " + q.dueCount + "개는 내일 이어서 냅니다. 더 하고 싶으면 연습 탭을 쓰세요.") + "</p>" : "") +
         (leechN ? '<div class="card leech-card" style="margin-top:12px"><div class="row between"><div><b>약점 카드 ' + leechN + "개</b>" +
           '<div class="small muted">' + C.LEECH + "번 이상 잊은 항목 · 쉬운 형식으로 다시 굳혀요</div></div>" +
           '<button class="btn small" id="start-leech">집중 복습</button></div></div>' : "") +
-        '<p class="section-title">앞으로 7일 복습량</p>' + forecastHtml(fc, 7) +
         '<p class="section-title">' + C.LEVEL_LABEL[level] + " 진도</p>" +
         '<div class="card">' + progressBlock("단어", prog.vocab, data.vocab.length) +
           (ctxN ? '<div style="height:14px"></div>' + progressBlock("문맥 어휘", prog.ctx, ctxN) : "") +
           '<div style="height:14px"></div>' + progressBlock("문법", prog.grammar, data.grammar.length) +
           '<div class="legend"><span><i style="background:var(--ok)"></i>숙달(간격 21일+)</span><span><i style="background:var(--primary);opacity:.55"></i>학습 중</span><span><i style="background:var(--surface-2)"></i>아직 안 봄</span></div>' +
         "</div>" +
-        '<p class="section-title">바로 가기</p><div class="menu-list">' +
-          menuItem("#/practice", "語", "", "단어·문법·독해·청해 연습", "원하는 유형만 골라 풀기") +
-          menuItem("#/list", "本", "", "단어장 · 문법 목록", "찾아보고 발음 듣기, 고른 것만 풀기") +
-          menuItem("#/mock", "試", "accent", "모의고사 · " + C.MOCK[level].minutes + "분", "실전처럼 시간 재고 풀기") +
-          menuItem("#/wrong", "✗", "ok", "오답 노트", "틀린 문제만 다시 보기") +
-        "</div>" +
+        // 연습·모의고사·오답은 하단 탭에 늘 있다. 여기에는 탭에 없는 화면만 둔다
+        '<div class="menu-list" style="margin-top:12px">' + menuItem("#/list", "本", "", "단어장 · 문법 목록", "찾아보고 발음 듣기, 고른 것만 풀기") + "</div>" +
         '<p class="disclaimer">니혼고 스텝은 JLPT 공식 앱이 아니며, 모든 문항은 이 앱을 위해 새로 작성한 연습 문제입니다.</p>';
       fillHintSlot();
       var btn = document.getElementById("start-daily");
@@ -609,7 +592,7 @@
       '<div class="card stack">' +
         '<div class="lbl"><b>유형</b></div><div class="seg" id="pk">' +
           seg("vocab", "단어", p.kind) + seg("ctx", "문맥", p.kind) + seg("grammar", "문법", p.kind) + seg("reading", "독해", p.kind) + seg("listening", "청해", p.kind) + "</div>" +
-        '<p class="small muted" id="lis-note" style="margin:6px 2px 0" hidden></p>' +
+        '<p class="small muted" id="kind-tip" style="margin:6px 2px 0"></p>' +
         '<div id="mode-wrap"><div class="lbl" style="margin-top:6px"><b>단어 문제 형식</b></div><div class="seg" id="pm">' +
           seg("mix", "섞어서", p.mode) + seg("reading", "읽기", p.mode) + seg("meaning", "뜻", p.mode) + seg("reverse", "표기", p.mode) + "</div>" +
           '<p class="small muted" style="margin:6px 2px 0" id="mode-desc"></p></div>' +
@@ -617,17 +600,18 @@
           [5, 10, 20, 30].map(function (n) { return seg(String(n), n + (p.kind === "reading" ? "지문" : "문제"), String(p.count)); }).join("") + "</div>" +
         '<label class="row small" style="margin-top:8px"><input type="checkbox" id="pfocus"> 아직 안 본 항목·약한 항목 위주로</label>' +
         '<button class="btn block" id="pstart" style="margin-top:8px">시작</button>' +
-        '<a class="small" href="#/list" style="display:block;text-align:center;margin-top:4px">단어장에서 찾아보고 골라 풀기 →</a>' +
       "</div>" +
       '<p class="section-title">유형별 정답률 (' + C.LEVEL_LABEL[level] + ")</p>" + accuracyCard(level);
     var desc = { mix: "읽기·뜻·표기를 골고루 냅니다.", reading: "한자 단어를 보고 읽는 법을 고릅니다. 오답은 장음·촉음·탁점이 다른 형태라 꼼꼼히 봐야 합니다.",
       meaning: "일본어 단어를 보고 한국어 뜻을 고릅니다.", reverse: "한국어 뜻을 보고 맞는 일본어 단어를 고릅니다." };
+    // 유형마다 무엇부터 봐야 하는지. 단어는 형식별 안내(mode-desc)가 그 역할을 한다
+    var tips = { vocab: "", ctx: "푸는 순서: ① 빈칸 앞뒤에서 단서가 되는 말을 찾고 ② 보기의 뜻을 하나씩 넣어 보세요.",
+      grammar: "푸는 순서: ① 빈칸 바로 앞의 활용형에 붙을 수 있는 것만 남기고 ② 그중 문장의 뜻에 맞는 것을 고르세요.",
+      reading: "푸는 순서: ① 질문을 먼저 읽고 ② 지문에서 근거가 되는 문장을 찾은 뒤 ③ 보기와 비교하세요." };
     function sync() {
       document.getElementById("mode-wrap").hidden = p.kind !== "vocab";
       document.getElementById("mode-desc").textContent = desc[p.mode];
-      var ln = document.getElementById("lis-note");
-      ln.hidden = p.kind !== "listening";
-      ln.textContent = !canSpeak ? "이 브라우저는 음성 합성을 지원하지 않아 대본을 보고 풉니다."
+      document.getElementById("kind-tip").textContent = p.kind !== "listening" ? tips[p.kind] : !canSpeak ? "이 브라우저는 음성 합성을 지원하지 않아 대본을 보고 풉니다."
         : voiceState() === "none" ? "이 기기에는 일본어 음성이 없어 대본을 보고 풉니다. 기기 설정에서 일본어 음성을 추가하면 들을 수 있어요."
         : "기기의 일본어 음성으로 대화를 들려줍니다. 소리를 켜 주세요. 천천히 듣기와 문장별 다시 듣기도 됩니다.";
       document.querySelectorAll("#pc button").forEach(function (b) {
@@ -725,8 +709,7 @@
   function promptHtml(q, answered, revealed) {
     if (q.kind === "listening") return listenPromptHtml(q, answered, revealed);
     if (q.kind === "vocab") {
-      return '<div class="q-word ' + (q.promptLang === "ko" ? "ko" : "") + '" lang="' + q.promptLang + '">' + h(q.prompt) + "</div>" +
-        '<div class="q-sub" id="q-sub">' + (answered ? revealLine(q) : "") + "</div>";
+      return '<div class="q-word ' + (q.promptLang === "ko" ? "ko" : "") + '" lang="' + q.promptLang + '">' + h(q.prompt) + "</div>";
     }
     if (isFill(q)) {
       var fill = answered ? '<span class="blank">' + ruby(q.choices[q.answer]) + "</span>" : '<span class="blank" aria-label="빈칸">　</span>';
@@ -884,21 +867,38 @@
   }
   // ---------- 학습자 관점의 피드백 ----------
   // 틀렸을 때 '정답'만 보여 주면 같은 혼동을 또 한다. 내가 고른 것이 무엇이었는지 대비시켜 보여 준다.
+  // 틀렸을 때는 '정답이 무엇인지'보다 '내가 고른 것이 무엇이고 왜 아닌지'가 먼저 풀려야 같은 실수를 안 한다.
+  // 말해 줄 내용이 없으면 상자를 만들지 않는다 — '아래 해설을 보세요'는 설명이 아니다.
   function pickedContrast(q, picked) {
     if (!(picked >= 0) || picked === q.answer) return "";
-    var choice = q.choices[picked], data = levelData[q.level];
-    if (q.kind === "vocab" && data) {
+    var data = levelData[q.level];
+    if (!data) return "";
+    var choice = q.choices[picked], word = C.plain(choice), body = "";
+    if (q.kind === "vocab") {
       var field = q.mode === "reading" ? 1 : q.mode === "meaning" ? 2 : 0;
+      var diff = q.mode === "reading" ? C.readingDiff(q.choices[q.answer], choice) : null;
       var hit = data.vocab.filter(function (v) { return v[field] === choice && v !== q.item; })[0];
-      if (hit) return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + h(hit[0]) +
-        (hit[0] !== hit[1] ? "（" + h(hit[1]) + "）" : "") + "</span> = " + h(hit[2]) + "</div>";
-      if (q.mode === "reading") return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + h(choice) +
-        "</span> — 이런 읽기의 말은 없어요. 장음·촉음·탁점을 한 글자씩 비교해 보세요.</div>";
+      if (hit) body = wordLine(hit);
+      if (diff) body += (hit ? "<br>" : "") + '<span lang="ja">' + h(diff.pre) + (diff.b ? "<s>" + h(diff.b) + "</s>" : "") + (diff.a ? "<b>" + h(diff.a) + "</b>" : "") + h(diff.post) + "</span> · " + h(diff.why) + ".";
+      if (!body) body = '<span lang="ja">' + h(choice) + "</span>";
+    } else if (q.kind === "ctx") {
+      var g = data.vocab.filter(function (v) { return v[0] === word; })[0];
+      if (g) body = wordLine(g);
     }
-    if (q.kind === "listening" && q.ck) return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + ruby(choice) + "</span> = " + h(q.ck[picked]) +
-      (q.mode === "utter" || q.mode === "resp" ? " — 왜 이 장면에 안 어울리는지 아래 해설을 보세요." : " — 대본 어디에서 갈렸는지 찾아보세요.") + "</div>";
-    if (isFill(q) || q.kind === "reading") return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + ruby(choice) + "</span> — 아래 해설에서 왜 안 되는지 확인하세요.</div>";
-    return "";
+    return body ? contrastBox(body) : "";
+  }
+  function contrastBox(body) { return '<div class="contrast"><span class="tag">내가 고른 답</span>' + body + "</div>"; }
+  function wordLine(v) { return '<span lang="ja">' + h(v[0]) + (v[0] !== v[1] ? "（" + h(v[1]) + "）" : "") + "</span> = " + h(v[2]); }
+  // 문법·문맥 해설: 왜 정답인가 → 내가 고른 답은 왜 아닌가 → 다른 보기
+  function fillExplain(q, picked) {
+    var x = C.splitExplanation(q.ex, q.choices, q.answer, picked);
+    var mine = x.mine ? contrastBox(h(x.mine).split(h(x.hit)).join("<b>" + h(x.hit) + "</b>")) : pickedContrast(q, picked);
+    return '<p class="ex"><span class="tag">왜 정답일까요</span>' + h(x.why) + "</p>" + mine +
+      (x.rest ? '<p class="ex rest"><span class="tag">다른 보기</span>' + h(x.rest) + "</p>" : "");
+  }
+  function matesHtml(q) {
+    var data = levelData[q.level], list = data ? C.kanjiMates(data.vocab, q.item[0], 2) : [];
+    return list.length ? '<div class="mates"><span class="tag">같은 한자</span>' + list.map(wordLine).join(" · ") + "</div>" : "";
   }
   // 단어를 문장 속에서 한 번 더 보면 기억에 남는다: 그 단어가 정답인 문맥 문제의 문장을 예문으로 쓴다.
   function exampleFor(q) {
@@ -921,14 +921,15 @@
     return '<div class="next-review">🗓 다음 복습: <b>' + when + "</b> · " + why + "</div>";
   }
   function feedbackHtml(q, correct, picked, inSession) {
+    reportTarget = { q: q, picked: picked }; // 화면에 떠 있는 해설 카드는 늘 하나다
     var body = "";
     if (q.kind === "vocab") {
-      body = '<div class="answer-line">' + revealLine(q) + "</div>" + pickedContrast(q, picked) + exampleFor(q);
+      body = '<div class="answer-line">' + revealLine(q) + "</div>" + pickedContrast(q, picked) + exampleFor(q) + matesHtml(q);
     } else if (isFill(q)) {
       body = '<div class="small"><span class="pill primary" lang="ja">' + ruby(q.point) + "</span></div>" +
-        '<div class="ko-line">' + h(q.ko) + "</div>" + pickedContrast(q, picked) + '<p class="ex">' + h(q.ex) + "</p>";
+        '<div class="ko-line">' + h(q.ko) + "</div>" + fillExplain(q, picked);
     } else if (q.kind === "listening") {
-      body = (q.ko ? '<div class="ko-line">' + h(q.ko) + "</div>" : "") + pickedContrast(q, picked) + '<p class="ex">' + h(q.ex) + "</p>";
+      body = (q.ko ? '<div class="ko-line">' + h(q.ko) + "</div>" : "") + '<p class="ex">' + h(q.ex) + "</p>";
     } else {
       body = (q.ko ? '<div class="ko-line">질문: ' + h(q.ko) + "</div>" : "") + '<p class="ex">' + h(q.ex) + "</p>" +
         '<details class="small" style="margin-top:8px"><summary>본문 번역 보기</summary><p>' + h(q.passage.ko) + "</p></details>";
@@ -936,8 +937,93 @@
     var say = canSpeak && speechFor(q) ? ' <button type="button" class="say-btn" id="say">🔊 발음</button>' : "";
     return '<div class="feedback ' + (correct ? "ok" : "bad") + '" id="feedback" tabindex="-1"><h3>' +
       (correct ? "정답이에요! 🎉" : "아쉬워요 · 정답은 " + (q.answer + 1) + "번") + say + "</h3>" + body +
-      (inSession ? nextReviewLine(q, correct) : "") + "</div>";
+      (inSession ? nextReviewLine(q, correct) : "") +
+      '<div class="report-line"><button type="button" class="link-btn" data-report>🚩 문제 신고</button></div></div>';
   }
+
+  // ---------- 문항 신고 ----------
+  // 이상한 문항을 본 그 자리에서 적게 한다. 신고는 먼저 기기에 쌓고, 로그인 상태면 PC 서버로 보낸 뒤 지운다.
+  // 학습 기록(S)과 따로 둔다 — 초기화·백업 불러오기가 아직 보내지 못한 신고를 지우면 안 된다.
+  var REPORT_KEY = "jlptpwa:reports", REPORT_MAX = 200, REPORT_TEXT = 500;
+  var REPORT_TYPES = [["answer", "정답이 이상해요"], ["explain", "번역·해설이 이상해요"], ["typo", "오타·읽기가 틀렸어요"], ["audio", "소리가 이상해요"], ["etc", "기타"]];
+  var reportTarget = null, reportSending = false;
+  function loadReports() {
+    try {
+      var list = JSON.parse(localStorage.getItem(REPORT_KEY));
+      return Array.isArray(list) ? list.filter(function (r) { return isObj(r) && typeof r.rid === "string"; }) : [];
+    } catch (e) { return []; }
+  }
+  function storeReports(list) {
+    try { localStorage.setItem(REPORT_KEY, JSON.stringify(list)); return true; }
+    catch (e) { return false; }
+  }
+  // 문항이 나중에 고쳐져도 무엇을 보고 신고했는지 알 수 있게 그때의 글을 함께 남긴다
+  function makeReport(t, type, text) {
+    var q = t.q, prompt = q.kind === "listening" ? q.lis.q || (q.lis.s[0] ? q.lis.s[0][1] : "") : q.prompt;
+    var cut = function (s) { return C.plain(String(s || "")).slice(0, 300); };
+    return {
+      rid: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10), at: new Date().toISOString(), ver: APP_VERSION,
+      qid: q.id, level: q.level, kind: q.kind, mode: q.mode || "", prompt: cut(prompt),
+      answer: cut(q.choices[q.answer]), picked: t.picked >= 0 ? cut(q.choices[t.picked]) : "", type: type, text: text
+    };
+  }
+  function openReportSheet(t) {
+    openSheet('<h2 id="sheet-title">문제 신고</h2><form id="report-form">' +
+      '<fieldset class="report-types"><legend class="small muted">무엇이 이상한가요?</legend>' + REPORT_TYPES.filter(function (o) { return o[0] !== "audio" || canSpeak; }).map(function (o, i) {
+        return '<label><input type="radio" name="type" value="' + o[0] + '"' + (i ? "" : " checked") + "><span>" + o[1] + "</span></label>";
+      }).join("") + "</fieldset>" +
+      '<label class="small muted" for="report-text">어떤 점이 이상했는지 적어 주세요</label>' +
+      '<textarea id="report-text" name="text" rows="4" maxlength="' + REPORT_TEXT + '" required placeholder="예: 2번도 답이 될 수 있을 것 같아요"></textarea>' +
+      '<p class="small muted">문제 내용과 내가 고른 답은 자동으로 함께 저장됩니다. 개인정보는 적지 마세요.</p>' +
+      '<div class="row"><button class="btn">신고하기</button> <button class="btn secondary" type="button" id="report-cancel">취소</button></div></form>', function (el) {
+      el.querySelector("#report-cancel").addEventListener("click", closeSheet);
+      el.querySelector("#report-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var f = e.currentTarget, text = f.elements.text.value.trim();
+        if (!text) { f.elements.text.value = ""; f.reportValidity(); return; }
+        var list = loadReports();
+        if (list.length >= REPORT_MAX) { toast("보관한 신고가 " + REPORT_MAX + "건입니다. 설정에서 내보낸 뒤 비워 주세요."); closeSheet(); return; }
+        list.push(makeReport(t, f.elements.type.value, text));
+        if (!storeReports(list)) { toast("저장 공간이 부족해 신고를 저장하지 못했습니다."); return; } // 적은 글은 화면에 남긴다
+        closeSheet();
+        toast("신고를 저장했습니다. 고맙습니다!");
+        sendReports();
+      });
+    });
+  }
+  async function sendReports() {
+    var list = loadReports().slice(0, 50);
+    if (reportSending || !list.length) return;
+    reportSending = true;
+    var saved = [];
+    try { saved = await syncAccount.sendReports(list); }
+    catch (e) { /* 서버가 없거나 오프라인 — 기기에 남겨 두고 다음에 보낸다 */ }
+    reportSending = false;
+    if (!saved.length) return;
+    // 보내는 사이에 새로 적은 신고를 잃지 않게 다시 읽어서 보낸 것만 뺀다
+    if (!storeReports(loadReports().filter(function (r) { return saved.indexOf(r.rid) < 0; }))) return;
+    drawReportBox();
+    if (loadReports().length) sendReports();
+  }
+  function drawReportBox() {
+    var box = document.getElementById("report-box"), n = loadReports().length;
+    if (!box) return;
+    box.hidden = !n;
+    box.innerHTML = n ? '<div class="set-row"><div><div class="lbl">문항 신고 <span id="report-count">' + n + '</span>건</div><div class="desc">아직 보내지 않은 신고입니다. 로그인하면 자동으로 보내고, 파일로 내보내 전달할 수도 있습니다</div></div>' +
+      '<div class="report-btns"><button class="btn small secondary" id="report-exp">내보내기</button><button class="btn small ghost" id="report-clear">비우기</button></div></div>' : "";
+    if (!n) return;
+    document.getElementById("report-exp").addEventListener("click", function () {
+      downloadJson({ app: "nihongo-step", reports: loadReports() }, "nihongo-step-reports-" + today() + ".json");
+    });
+    document.getElementById("report-clear").addEventListener("click", function () {
+      if (!confirm("보내지 않은 신고 " + loadReports().length + "건을 지울까요? 내보내지 않았다면 되돌릴 수 없습니다.")) return;
+      if (storeReports([])) drawReportBox();
+    });
+  }
+  document.addEventListener("click", function (e) {
+    if (reportTarget && e.target.closest && e.target.closest("[data-report]")) openReportSheet(reportTarget);
+  });
+  window.addEventListener("online", sendReports);
 
   function runSession(opt) {
     var qs = opt.questions.slice();
@@ -1021,7 +1107,11 @@
       bar.hidden = false;
       var nb = document.getElementById("next");
       nb.textContent = idx + 1 >= qs.length ? "결과 보기" : "다음 →";
-      requestAnimationFrame(function () { nb.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+      // 해설 첫머리가 화면 가운데쯤 오게 올린다. 지문이 길면 답한 뒤에도 해설이 있는 줄 모르고 넘어갔다
+      requestAnimationFrame(function () {
+        var over = document.getElementById("feedback").getBoundingClientRect().top - window.innerHeight * 0.5;
+        if (over > 0) window.scrollBy({ top: over, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      });
     }
     function reshuffled(q) {
       // 같은 문제를 그대로 다시 내면 위치로 외운다 — 선택지 순서를 다시 섞는다
@@ -1065,7 +1155,7 @@
     }
     draw();
     keyHandler = function (e) {
-      if (e.repeat || e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (sheet.open || e.repeat || e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (!answered && /^[1-4]$/.test(e.key)) {
         var n = +e.key - 1;
         if (n < qs[idx].choices.length) { e.preventDefault(); pick(n); }
@@ -1455,7 +1545,7 @@
           return '<button type="button" data-i="' + i + '" class="' + (answers[i] >= 0 ? "answered " : "") + (i === idx ? "current " : "") + (flags[i] ? "flag" : "") +
             '" aria-label="' + qnavLabel(i) + '"' + (i === idx ? ' aria-current="true"' : "") + ">" + (i + 1) + "</button>";
         }).join("") + "</div>" +
-        '<button class="btn block danger" id="msubmit" style="margin-top:16px">제출하고 채점하기</button>';
+        (idx === qs.length - 1 ? "" : '<button class="btn block danger" id="msubmit" style="margin-top:16px">제출하고 채점하기</button>');
       $view.querySelectorAll(".choice").forEach(function (b) {
         var i = +b.dataset.i;
         if (answers[idx] === i) b.classList.add("picked");
@@ -1482,7 +1572,8 @@
         if (nb) { nb.classList.toggle("flag", !!flags[idx]); nb.setAttribute("aria-label", qnavLabel(idx)); }
         mockPersist();
       });
-      document.getElementById("msubmit").addEventListener("click", trySubmit);
+      var ms = document.getElementById("msubmit"); // 마지막 문제에서는 '다음' 자리가 제출 버튼이다
+      if (ms) ms.addEventListener("click", trySubmit);
       $view.querySelectorAll("#qnav button").forEach(function (b) {
         b.addEventListener("click", function () { idx = +b.dataset.i; draw(); window.scrollTo(0, 0); });
       });
@@ -1546,12 +1637,13 @@
       '<div class="card result-score"><div class="big">' + sc.pct + '<span style="font-size:24px">%</span></div>' +
         '<div class="muted">' + sc.total + "문제 중 " + sc.correct + "개 정답 · " + Math.floor(secs / 60) + "분 " + (secs % 60) + "초</div></div>" +
       '<div class="card">' + secHtml + '<p class="small muted" style="margin:6px 0 0">' +
-        (sc.pct >= 70 ? "안정권에 가까워요. 틀린 문제를 다시 보고 이 흐름을 유지하세요." : "가장 약한 영역은 <b>" + SEC_LABEL[weakest] + "</b>입니다. 연습 탭에서 집중해 보세요.") +
+        (sc.pct >= 70 ? "안정권에 가까워요. 틀린 문제를 다시 보고 이 흐름을 유지하세요." : "가장 약한 영역은 <b>" + SEC_LABEL[weakest] + "</b>입니다. 다음에는 여기부터 연습해 보세요.") +
         " · 이 비율은 앱의 참고 지표이며 실제 합격 여부를 뜻하지 않습니다.</p></div>" +
       '<p class="section-title">문제 다시 보기</p><div class="qnav" id="rnav">' + qs.map(function (q, i) {
         return '<button type="button" data-i="' + i + '" class="' + (answers[i] === q.answer ? "ok" : "ng") + '" aria-label="' + (i + 1) + "번 " + (answers[i] === q.answer ? "정답" : "오답") + '">' + (i + 1) + "</button>";
       }).join("") + '</div><div id="rview" style="margin-top:12px"></div>' +
-      '<div class="stack" style="margin-top:16px"><a class="btn block secondary" href="#/wrong">오답 노트로</a><a class="btn block ghost" href="#/home">홈으로</a></div>';
+      '<div class="stack" style="margin-top:16px"><button class="btn block" id="weak-go">' + SEC_LABEL[weakest] + " 연습하기</button></div>";
+    document.getElementById("weak-go").addEventListener("click", function () { practicePrefs.kind = weakest; go("#/practice"); });
     function show(i) {
       var q = qs[i], a = answers[i];
       stopSpeech(); // 앞 문제의 대본을 읽던 중이면 멈춘다
@@ -1575,9 +1667,8 @@
     var st = S.settings;
     $view.innerHTML = '<h1 class="page-title">설정</h1>' +
       '<div class="card">' +
-        '<div class="set-row"><div><div class="lbl">급수</div><div class="desc">' + h(LEVEL_INFO[S.level]) + '</div></div><button class="btn small secondary" id="set-level">' + C.LEVEL_LABEL[S.level] + " 바꾸기</button></div>" +
         selRow("set-new", "하루 새 항목", "복습과 별도로 새로 배우는 단어·문법 수", [5, 10, 15, 20, 30, 50], st.newPerDay, "개") +
-        selRow("set-goal", "하루 목표", "홈 화면 목표 링의 기준", [10, 20, 30, 50, 80, 100], st.goal, "문제") +
+        selRow("set-goal", "하루 목표", "홈 화면에 오늘 푼 문제와 함께 표시", [10, 20, 30, 50, 80, 100], st.goal, "문제") +
         switchRow("set-furi", "후리가나 표시", "N5·N4 문장의 한자 위에 읽는 법 표시", st.furigana) +
         switchRow("set-tts", "답한 뒤 자동 발음", canSpeak ? "기기의 일본어 음성으로 읽어 줍니다" : "이 기기는 음성 합성을 지원하지 않습니다", st.tts, !canSpeak) +
         '<div class="set-row"><div><div class="lbl">청해 음성</div><div class="desc" id="voice-desc">' + h(voiceDesc()) + "</div></div>" +
@@ -1594,6 +1685,7 @@
         '<div class="set-row"><div><div class="lbl">백업 내보내기</div><div class="desc">학습 기록을 파일로 저장합니다 · ' + (S.lastBackup ? "마지막 백업 " + h(S.lastBackup) : "아직 백업 없음") + '</div></div><button class="btn small secondary" id="exp">내보내기</button></div>' +
         '<div class="set-row"><div><div class="lbl">백업 불러오기</div><div class="desc">현재 기록을 복구용으로 저장한 뒤 백업 파일의 기록으로 바꿉니다</div></div><button class="btn small secondary" id="imp-btn">불러오기</button><input type="file" id="imp" accept="application/json,.json" hidden></div>' +
         (readRecovery() ? '<div class="set-row"><div><div class="lbl">이전 기록 복구</div><div class="desc">이 기기에 보관한 복구용 기록으로 돌아갑니다</div></div><button class="btn small secondary" id="undo-import">복구</button></div>' : "") +
+        '<div id="report-box" hidden></div>' +
         '<div class="set-row"><div><div class="lbl">기록 초기화</div><div class="desc">모든 학습 기록을 지웁니다</div></div><button class="btn small danger" id="reset">초기화</button></div>' +
       "</div>" +
       '<section id="sync-panel" hidden></section><p class="section-title">정보</p><div class="card small">' +
@@ -1602,7 +1694,7 @@
         '<p class="muted">JLPT(日本語能力試験)는 국제교류기금과 일본국제교육지원협회가 시행하는 시험입니다. 이 앱은 해당 기관과 관계없는 독립 학습 도구이며, 모든 문항은 새로 작성한 연습 문제입니다.</p>' +
         '<p class="muted" style="margin-bottom:0">버전 <span id="ver">' + APP_VERSION + "</span></p></div>";
     syncAccount.mount();
-    document.getElementById("set-level").addEventListener("click", openLevelSheet);
+    drawReportBox();
     document.getElementById("set-new").addEventListener("change", function (e) { st.newPerDay = +e.target.value; if (save()) toast("저장했습니다."); });
     document.getElementById("set-goal").addEventListener("change", function (e) { st.goal = +e.target.value; if (save()) toast("저장했습니다."); });
     document.getElementById("set-furi").addEventListener("change", function (e) { st.furigana = e.target.checked; save(); });
@@ -1645,10 +1737,13 @@
   }
   function exportData() {
     S.lastBackup = today(); save(); // 파일 안에도 이 날짜가 들어가게 먼저 적는다
-    var blob = new Blob([JSON.stringify(S, null, 1)], { type: "application/json" });
+    downloadJson(S, "nihongo-step-backup-" + today() + ".json");
+  }
+  function downloadJson(data, name) {
+    var blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "nihongo-step-backup-" + today() + ".json";
+    a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
@@ -1708,6 +1803,7 @@
     if (location.hash === "#/home" && !S.onboarded && !document.body.classList.contains("in-session") &&
         !document.activeElement.matches("input, button, select") && syncAccount.showWelcome()) go("#/account");
   });
+  sendReports();
   // 새 버전: 홈 화면 앱은 '완전히 닫기'가 잘 안 돼서, 기다리기만 하면 고친 문항이 몇 주씩 안 간다.
   // 새 서비스워커가 준비되면 아래에 '업데이트' 막대를 띄우고, 누르면 바로 바꿔 다시 연다. 학습·시험 중에는 숨긴다(CSS).
   var waitingSW = null, updateAsked = false, swReg = null, lastSwCheck = Date.now();

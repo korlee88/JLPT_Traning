@@ -89,7 +89,26 @@ async function snapshot(page) {
     await phone.click("#undo-import");
     await phone.waitForFunction(() => window.__app.state().settings.goal === 10);
 
+    // 문항 신고: 로그인 전에는 기기에 남고, 로그인하면 서버로 간 뒤 기기에서 지워진다
+    const pending = page => page.evaluate(() => JSON.parse(localStorage.getItem("jlptpwa:reports") || "[]").length);
+    const post = (page, body) => page.evaluate(async body => {
+      const response = await fetch("api/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return { status: response.status, data: await response.json() };
+    }, body);
+    const report = { rid: "test-report-1", at: "", ver: "", qid: "l:n5:l5-047", level: "n5", kind: "listening", mode: "point",
+      prompt: "", answer: "", picked: "", type: "explain", text: "동기화 테스트 신고" };
+    assert.equal((await post(guest, { reports: [report] })).status, 401);
+    await guest.evaluate(report => localStorage.setItem("jlptpwa:reports", JSON.stringify([report])), report);
+    await guest.reload();
+    await guest.waitForTimeout(500);
+    assert.equal(await pending(guest), 1);
+
     await authenticate(guest, username + "-other", "register");
+    await guest.waitForFunction(() => localStorage.getItem("jlptpwa:reports") === "[]");
+    assert.deepEqual(await post(guest, { reports: [report] }), { status: 200, data: { saved: [report.rid] } });
+    for (const bad of [[], [{ ...report, text: "x".repeat(501) }], [{ ...report, rid: "<b>" }], [{ rid: "missing-fields" }]]) {
+      assert.equal((await post(guest, { reports: bad })).status, 400);
+    }
     const otherState = await snapshot(guest);
     const ownerState = await snapshot(phone);
     assert.equal(otherState.data.state, null);
@@ -148,7 +167,7 @@ async function snapshot(page) {
     await guest.click("#rank-leave");
     await guest.getByText("순위 참여를 껐습니다.").waitFor();
     assert.equal((await board(tablet)).entries.length, 1);
-    console.log("가입·로그인, 계정 분리, 자동 백업, 오프라인, 충돌·복구, 로그아웃, 주간 순위 참여·해제 통과");
+    console.log("가입·로그인, 계정 분리, 자동 백업, 오프라인, 충돌·복구, 로그아웃, 주간 순위 참여·해제, 문항 신고 전송 통과");
   } finally {
     await browser.close();
   }
