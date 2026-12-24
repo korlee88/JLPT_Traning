@@ -397,7 +397,7 @@ function renderTopbar(plan, levels) {
 const MAX_REPLAYS = 1;
 const quiz = {
   type: null, pool: [], index: 0, score: 0, allItems: [],
-  replays: 0, slowReplays: 0, answered: false, wrongOnly: false,
+  replays: 0, slowReplays: 0, answered: false, wrongOnly: false, misses: [],
 };
 
 // Replays left at `speed` on the current question. The slow pass keeps its own
@@ -1611,6 +1611,8 @@ async function startQuiz(type, { focusKeys = null, size = null } = {}) {
   }
   quiz.index = 0;
   quiz.score = 0;
+  quiz.misses = [];
+  document.getElementById("quiz-review").hidden = true;
 
   document.getElementById("quiz-start").hidden = true;
   document.getElementById("quiz-result").hidden = true;
@@ -1772,6 +1774,7 @@ function renderQuestion() {
   meaningEl.classList.remove("revealed");
   meaningEl.onclick = null;
   hintKoEl.hidden = true;
+  document.getElementById("quiz-next-review").hidden = true;
   hintKoEl.textContent = "";
   quiz.replays = 0;
   quiz.slowReplays = 0;
@@ -2103,6 +2106,11 @@ function selectAnswer(btn, choice, answer, item) {
   // Added after the highlight above, which finds the right button by its text.
   if (quiz.type === "vocab") addChoiceGlosses(buttons);
   recordAnswerOutcome(quiz.type, item[QUIZ_KEY_FIELD[quiz.type]], isCorrect);
+  showNextReview(item, isCorrect);
+  if (!isCorrect) {
+    const promptText = document.getElementById("quiz-prompt").textContent.trim();
+    quiz.misses.push({ prompt: promptText.slice(0, 60), mine: choice, answer });
+  }
   const noteEl = document.getElementById("quiz-note");
   const note = explanationFor(quiz.type, item);
   if (note) {
@@ -2138,6 +2146,7 @@ function nextQuestion() {
     document.getElementById("quiz-play").hidden = true;
     document.getElementById("quiz-result").hidden = false;
     document.getElementById("quiz-score").textContent = `${quiz.score} / ${quiz.pool.length} 정답!`;
+    renderRoundReview();
     // A 오답만 풀기 round is drawn entirely from items you already missed, so its
     // score isn't comparable to a normal round's. It fills today's badge for a
     // type you haven't taken yet — you did study it — but never overwrites a
@@ -2149,6 +2158,44 @@ function nextQuestion() {
   } else {
     renderQuestion();
   }
+}
+
+// ---------- 강사형 피드백 (2026-12-24) ----------
+// "수강자가 잘 이해하고 받아들일 수 있는 방법을 항상 고민" — 판매용 pwa/에 먼저 넣은 것을
+// 이 앱에도 옮겼다. 두 가지: ① 답한 직후 '다음 복습이 언제, 왜'를 보여 준다. 틀려도 다시
+// 기회가 온다는 걸 알아야 반복을 믿는다. ② 라운드가 끝나면 틀린 문제를 '내 답 → 정답'으로
+// 모아 보여 준다. 무엇과 헷갈렸는지가 다음에 같은 실수를 막는다.
+function nextReviewText(type, item, isCorrect) {
+  const entry = (loadReview().types[type] || {})[item[QUIZ_KEY_FIELD[type]]];
+  if (!entry) return "";
+  const days = Math.round((new Date(entry.due) - new Date(todayStr())) / 86400000);
+  const when = days <= 0 ? "오늘 다시" : days === 1 ? "내일" : `${days}일 뒤`;
+  const why = !isCorrect
+    ? "틀린 문제는 금방 다시 봐야 기억에 남아요."
+    : entry.box >= MASTERED_BOX
+      ? "이제 오래 기억하는 단계예요."
+      : "맞힐수록 간격이 늘어납니다.";
+  return `🗓 다음 복습: ${when} · ${why}`;
+}
+
+function showNextReview(item, isCorrect) {
+  const el = document.getElementById("quiz-next-review");
+  const text = nextReviewText(quiz.type, item, isCorrect);
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+function renderRoundReview() {
+  const box = document.getElementById("quiz-review");
+  const list = document.getElementById("quiz-review-list");
+  list.replaceChildren();
+  for (const m of quiz.misses) {
+    const li = document.createElement("li");
+    li.lang = "ja";
+    li.textContent = `${m.prompt} — 내 답 ${m.mine} → 정답 ${m.answer}`;
+    list.append(li);
+  }
+  box.hidden = quiz.misses.length === 0;
 }
 
 // ---------- 한자 쓰기 연습 ----------
