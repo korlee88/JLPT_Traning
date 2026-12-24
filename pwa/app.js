@@ -11,8 +11,9 @@
     n2: "중상급 · 신문·업무 수준의 글",
     n1: "상급 · 논리적인 글과 고급 표현"
   };
-  var KIND_LABEL = { vocab: "단어", ctx: "문맥", grammar: "문법", reading: "독해" };
-  var KINDS = ["vocab", "ctx", "grammar", "reading"];
+  var KIND_LABEL = { vocab: "단어", ctx: "문맥", grammar: "문법", reading: "독해", listening: "청해" };
+  var KINDS = ["vocab", "ctx", "grammar", "reading", "listening"];
+  var LTYPE_LABEL = { task: "과제 이해", point: "포인트 이해", gist: "개요 이해", utter: "발화 표현", resp: "즉시 응답" };
   function isFill(q) { return q.kind === "grammar" || q.kind === "ctx"; } // 빈칸 채우기 모양
   var MODE_LABEL = { reading: "읽기", meaning: "뜻", reverse: "표기", grammar: "문법", reading_q: "독해" };
 
@@ -188,20 +189,114 @@
     clearTimeout(toast._t);
     toast._t = setTimeout(function () { t.hidden = true; }, 2600);
   }
-  function speak(text) {
-    if (!("speechSynthesis" in window) || !text) return;
-    try {
-      speechSynthesis.cancel();
-      var u = new SpeechSynthesisUtterance(text);
-      u.lang = "ja-JP";
-      u.rate = 0.95;
-      var ja = speechSynthesis.getVoices().filter(function (x) { return /^ja/i.test(x.lang); });
-      var v = ja.filter(function (x) { return x.localService; })[0] || ja[0];
-      if (v) u.voice = v;
-      speechSynthesis.speak(u);
-    } catch (e) { /* 음성 합성이 없는 기기 */ }
-  }
+  // ---------- 음성 (발음 듣기와 청해가 함께 쓴다) ----------
   var canSpeak = "speechSynthesis" in window;
+  var speechToken = 0, speechTimer = null, speechHold = [], onVoices = null;
+  // 우리가 읽던 것이 있었는지 돌려준다. 무음 '깨우기'(primeSpeech)는 끊지 않는다 — iPhone에서 그것까지 끊으면 깨우기가 무효가 된다.
+  function stopSpeech() {
+    speechToken++;
+    clearTimeout(speechTimer);
+    var had = speechHold.length > 0;
+    speechHold = [];
+    if (canSpeak && had) try { speechSynthesis.cancel(); } catch (e) { /* 음성 합성이 없는 기기 */ }
+    return had;
+  }
+  // 기기 안에서 합성하는 일본어 음성이 있으면 그것만 쓴다 — 인터넷 없이 되고 문장이 밖으로 나가지 않는다(privacy.html)
+  function jaVoices() {
+    if (!canSpeak) return [];
+    var ja = (speechSynthesis.getVoices() || []).filter(function (v) { return /^ja([-_]|$)/i.test(v.lang || ""); });
+    var local = ja.filter(function (v) { return v.localService; });
+    return local.length ? local : ja;
+  }
+  // 크롬은 처음에 빈 목록을 준다 — 목록을 받기 전에는 '일본어 음성이 없다'고 단정하지 않는다
+  function voiceState() {
+    if (!canSpeak) return "none";
+    if (!(speechSynthesis.getVoices() || []).length) return "unknown";
+    return jaVoices().length ? "ok" : "none";
+  }
+  if (canSpeak) {
+    var voicesChanged = function () { if (onVoices) onVoices(); };
+    if (speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", voicesChanged);
+    else speechSynthesis.onvoiceschanged = voicesChanged;
+  }
+  var MALE_RE = /ichiro|otoya|keita|daichi|naoki|hattori|takumi|\beddy\b|\breed\b|\brocko\b|grandpa|\bmale\b|男性/i,
+    FEMALE_RE = /haruka|ayumi|sayaka|nanami|kyoko|o-ren|mizuki|\bmayu\b|\baoi\b|shiori|\bflo\b|grandma|\bsandy\b|shelley|female|女性/i;
+  // 청해의 남녀 목소리: 남녀 음성이 따로 있으면 그대로 쓰고, 하나뿐이면 높낮이로 나눈다. N은 해설(상황·질문·선택지 번호).
+  function castVoices() {
+    var ja = jaVoices();
+    var fs = ja.filter(function (v) { return FEMALE_RE.test(v.name); }), ms = ja.filter(function (v) { return MALE_RE.test(v.name); });
+    if (fs.length && ms.length) return { F: { v: fs[0], p: 1 }, M: { v: ms[0], p: 1 }, N: { v: fs[1] || ms[1] || fs[0], p: 1 }, split: true };
+    var one = fs[0] || ms[0] || ja[0] || null;
+    return { F: { v: one, p: 1.2 }, M: { v: one, p: 0.7 }, N: { v: one, p: 1 }, split: false };
+  }
+  function voiceDesc() {
+    var vs = voiceState();
+    if (!canSpeak) return "이 브라우저는 음성 합성을 지원하지 않아 청해는 대본을 보고 풉니다.";
+    if (vs === "unknown") return "기기의 음성 목록을 확인하는 중입니다.";
+    if (vs === "none") return "이 기기에는 일본어 음성이 없어 청해는 대본을 보고 풉니다. 기기 설정에서 일본어 음성(TTS)을 추가하면 들을 수 있어요.";
+    var c = castVoices(), name = function (v) { return v ? String(v.name).replace(/^Microsoft\s+/, "").split(/\s[-(]/)[0] : "기본"; };
+    var online = c.N.v && !c.N.v.localService ? " · 인터넷으로 합성하는 음성이라 연결이 필요합니다" : "";
+    return (c.split ? "여자 " + name(c.F.v) + " · 남자 " + name(c.M.v) : "일본어 음성 1개(" + name(c.N.v) + ") — 남녀는 높낮이로 구분합니다") + online;
+  }
+  // 한 줄씩 차례로 읽는다. 대본 전체를 한 번에 넘기면 긴 글이 중간에 끊기는 브라우저가 있고(크롬), 화자마다 목소리를 바꿀 수 없다.
+  // parts: [{ text, sp: "N"|"F"|"M", gap: 다음 줄까지 쉬는 ms }]
+  // hooks: { line(k, part) 읽기 시작, end() 다 읽음, fail(이유) 소리를 낼 수 없음, silent() 3초가 지나도 소리가 시작되지 않음 }
+  function speakParts(parts, rate, hooks) {
+    hooks = hooks || {};
+    var cut = stopSpeech();
+    if (!canSpeak || !parts.length) { if (hooks.end) hooks.end(); return; }
+    var token = speechToken, cast = castVoices(), i = 0, anyStart = false;
+    function fail(why) { stopSpeech(); if (hooks.fail) hooks.fail(why); }
+    function step() {
+      if (token !== speechToken) return;
+      if (i >= parts.length) { if (hooks.end) hooks.end(); return; }
+      var k = i++, p = parts[k], c = cast[p.sp] || cast.N, done = false, guard = null, u;
+      function next() {
+        if (done || token !== speechToken) return;
+        done = true;
+        clearTimeout(guard);
+        speechTimer = setTimeout(step, Math.round((p.gap || 0) / rate));
+      }
+      try {
+        u = new SpeechSynthesisUtterance(p.text);
+        u.lang = "ja-JP"; u.rate = rate; u.pitch = c.p;
+        if (c.v) u.voice = c.v;
+      } catch (e) { fail("error"); return; }
+      u.onstart = function () { anyStart = true; };
+      u.onend = next;
+      u.onerror = function (e) {
+        if (token !== speechToken) return;
+        var why = e && e.error;
+        if (why === "interrupted" || why === "canceled") return; // 우리가 끊은 것 — 남은 처리는 감시 타이머가 한다
+        if (why === "text-too-long" || why === "invalid-argument") { next(); return; }
+        fail(why || "error"); // not-allowed(재생 허락 없음), 음성 없음·합성 실패·오디오 장치 문제
+      };
+      // onend가 오지 않는 브라우저가 있다: 글자 수로 넉넉히 잡은 시간이 지나면 다음 줄로 (아직 읽는 중이면 대기열에 쌓일 뿐 겹치지 않는다)
+      guard = setTimeout(next, Math.round((2500 + p.text.length * 320) / rate));
+      speechHold.push(u); // 읽는 중인 발화가 가비지 컬렉션되면 onend가 오지 않는다(크롬)
+      if (hooks.line) hooks.line(k, p);
+      try {
+        if (speechSynthesis.paused) speechSynthesis.resume();
+        speechSynthesis.speak(u);
+      } catch (e) { fail("error"); return; }
+      if (k === 0) setTimeout(function () { if (token === speechToken && !anyStart && hooks.silent) hooks.silent(); }, 3000);
+    }
+    // 방금 끊은 직후에 바로 말을 시키면 그 말까지 사라지는 브라우저가 있다(iPhone Safari) — 끊었을 때만 잠깐 쉬고 시작한다.
+    // 아무것도 끊지 않았으면 누른 그 순간에 바로 시작해야 재생 허락이 유지된다.
+    if (cut) speechTimer = setTimeout(step, 150);
+    else step();
+  }
+  function speak(text) {
+    if (text) speakParts([{ text: text, sp: "N", gap: 0 }], 0.95);
+  }
+  // iPhone Safari는 사용자가 누른 그 순간에 한 번 말을 시켜야 이후에도 소리를 낸다.
+  // 청해를 시작하는 버튼에서 소리 없는 말을 한 번 시켜 둔다(곧 첫 문제의 재생이 이것을 끊는다).
+  var speechPrimed = false;
+  function primeSpeech() {
+    if (speechPrimed || !canSpeak) return;
+    speechPrimed = true;
+    try { var u = new SpeechSynthesisUtterance(" "); u.volume = 0; u.lang = "ja-JP"; speechSynthesis.speak(u); } catch (e) { /* 지원하지 않는 기기 */ }
+  }
   function applyTheme() {
     var t = S.settings.theme;
     if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
@@ -257,6 +352,8 @@
     if (leaveGuard && !leaveGuard(r)) { history.replaceState(null, "", lastHash); return; }
     lastHash = location.hash;
     leaveGuard = null;
+    stopSpeech(); // 화면을 떠나면 읽던 대본도 멈춘다
+    onVoices = null;
     navSeq++;
     renderedDay = today();
     scheduleMidnight();
@@ -427,7 +524,7 @@
           '<div class="legend"><span><i style="background:var(--ok)"></i>숙달(간격 21일+)</span><span><i style="background:var(--primary);opacity:.55"></i>학습 중</span><span><i style="background:var(--surface-2)"></i>아직 안 봄</span></div>' +
         "</div>" +
         '<p class="section-title">바로 가기</p><div class="menu-list">' +
-          menuItem("#/practice", "語", "", "단어·문법·독해 연습", "원하는 유형만 골라 풀기") +
+          menuItem("#/practice", "語", "", "단어·문법·독해·청해 연습", "원하는 유형만 골라 풀기") +
           menuItem("#/list", "本", "", "단어장 · 문법 목록", "찾아보고 발음 듣기, 고른 것만 풀기") +
           menuItem("#/mock", "試", "accent", "모의고사 · " + C.MOCK[level].minutes + "분", "실전처럼 시간 재고 풀기") +
           menuItem("#/wrong", "✗", "ok", "오답 노트", "틀린 문제만 다시 보기") +
@@ -504,7 +601,8 @@
     $view.innerHTML = '<h1 class="page-title">연습 · ' + C.LEVEL_LABEL[level] + "</h1>" +
       '<div class="card stack">' +
         '<div class="lbl"><b>유형</b></div><div class="seg" id="pk">' +
-          seg("vocab", "단어", p.kind) + seg("ctx", "문맥", p.kind) + seg("grammar", "문법", p.kind) + seg("reading", "독해", p.kind) + "</div>" +
+          seg("vocab", "단어", p.kind) + seg("ctx", "문맥", p.kind) + seg("grammar", "문법", p.kind) + seg("reading", "독해", p.kind) + seg("listening", "청해", p.kind) + "</div>" +
+        '<p class="small muted" id="lis-note" style="margin:6px 2px 0" hidden></p>' +
         '<div id="mode-wrap"><div class="lbl" style="margin-top:6px"><b>단어 문제 형식</b></div><div class="seg" id="pm">' +
           seg("mix", "섞어서", p.mode) + seg("reading", "읽기", p.mode) + seg("meaning", "뜻", p.mode) + seg("reverse", "표기", p.mode) + "</div>" +
           '<p class="small muted" style="margin:6px 2px 0" id="mode-desc"></p></div>' +
@@ -520,6 +618,11 @@
     function sync() {
       document.getElementById("mode-wrap").hidden = p.kind !== "vocab";
       document.getElementById("mode-desc").textContent = desc[p.mode];
+      var ln = document.getElementById("lis-note");
+      ln.hidden = p.kind !== "listening";
+      ln.textContent = !canSpeak ? "이 브라우저는 음성 합성을 지원하지 않아 대본을 보고 풉니다."
+        : voiceState() === "none" ? "이 기기에는 일본어 음성이 없어 대본을 보고 풉니다. 기기 설정에서 일본어 음성을 추가하면 들을 수 있어요."
+        : "기기의 일본어 음성으로 대화를 들려줍니다. 소리를 켜 주세요. 천천히 듣기와 문장별 다시 듣기도 됩니다.";
       document.querySelectorAll("#pc button").forEach(function (b) {
         b.textContent = b.dataset.v + (p.kind === "reading" ? "지문" : "문제");
       });
@@ -530,6 +633,7 @@
     sync();
     document.getElementById("pstart").addEventListener("click", function () {
       var focus = document.getElementById("pfocus").checked;
+      if (p.kind === "listening") primeSpeech();
       this.disabled = true;
       loadLevel(level).then(stillHere(function (data) { startPractice(level, data, p, focus); })).catch(stillHere(loadError));
     });
@@ -568,6 +672,9 @@
     } else if (p.kind === "grammar") {
       var gpool = focus ? weakFirst(data.grammar, function (g) { return C.grammarId(level, g); }) : C.shuffle(data.grammar);
       gpool.slice(0, p.count).forEach(function (g) { qs.push(C.buildGrammarQuestion(level, g)); });
+    } else if (p.kind === "listening") {
+      var lpool = focus ? weakFirst(data.listening || [], function (x) { return C.listeningId(level, x); }) : C.shuffle(data.listening || []);
+      lpool.slice(0, p.count).forEach(function (x) { qs.push(C.buildListeningQuestion(level, x)); });
     } else {
       var rpool = focus ? weakFirst(data.reading, function (r) { return C.readingQId(level, r, 0); }) : C.shuffle(data.reading);
       rpool.slice(0, p.count).forEach(function (r) { qs = qs.concat(C.buildReadingQuestions(level, r)); });
@@ -592,9 +699,24 @@
     }
     if (q.kind === "grammar") return "＿＿에 들어갈 가장 알맞은 것을 고르세요.";
     if (q.kind === "ctx") return "＿＿에 들어갈 가장 알맞은 말을 고르세요.";
+    // 청해는 유형마다 '무엇을 들어야 하는지'가 다르다 — 그것을 먼저 알려 주는 것이 강의의 절반이다
+    if (q.kind === "listening") return (lisAudio() ? {
+      task: "대화를 듣고, 이 사람이 이다음에 무엇을 하는지 고르세요. 처음 계획이 바뀌는 경우가 많아요.",
+      point: "질문을 먼저 읽고, 무엇을 들어야 할지 정한 뒤 들으세요. 대화에 나온 다른 것은 함정이에요.",
+      gist: "이야기를 끝까지 듣고 주제나 말하는 사람의 생각을 고르세요. 세부 숫자보다 흐름이 중요해요.",
+      utter: "상황을 읽고, 이 사람이 할 말을 듣고 고르세요. 선택지는 소리로만 나와요.",
+      resp: "짧은 말을 듣고 알맞은 대답을 고르세요."
+    } : { // 일본어 음성이 없는 기기: 대본을 읽고 푼다
+      task: "대화를 읽고, 이 사람이 이다음에 무엇을 하는지 고르세요. 처음 계획이 바뀌는 경우가 많아요.",
+      point: "질문을 먼저 보고, 무엇을 찾을지 정한 뒤 대화를 읽으세요. 대화에 나온 다른 것은 함정이에요.",
+      gist: "이야기를 끝까지 읽고 주제나 말하는 사람의 생각을 고르세요. 세부 숫자보다 흐름이 중요해요.",
+      utter: "상황을 읽고, 이 사람이 할 말로 알맞은 것을 고르세요.",
+      resp: "말을 읽고 알맞은 대답을 고르세요."
+    })[q.mode] || "알맞은 것을 고르세요.";
     return "글을 읽고 질문에 답하세요.";
   }
-  function promptHtml(q, answered) {
+  function promptHtml(q, answered, revealed) {
+    if (q.kind === "listening") return listenPromptHtml(q, answered, revealed);
     if (q.kind === "vocab") {
       return '<div class="q-word ' + (q.promptLang === "ko" ? "ko" : "") + '" lang="' + q.promptLang + '">' + h(q.prompt) + "</div>" +
         '<div class="q-sub" id="q-sub">' + (answered ? revealLine(q) : "") + "</div>";
@@ -614,7 +736,9 @@
     var r = q.reveal;
     return '<span lang="ja">' + h(r.word) + (r.word !== r.reading ? "（" + h(r.reading) + "）" : "") + "</span> · " + h(r.meaning);
   }
-  function choiceHtml(q, i) {
+  // st(청해만): 0 번호만(소리로 듣는 선택지) · 1 글 · 2 글과 번역(답한 뒤). 주지 않으면 2.
+  function choiceHtml(q, i, st) {
+    if (q.kind === "listening") return lisChoiceHtml(q, i, st === undefined ? 2 : st);
     var lang = q.choiceLang;
     var label = lang === "ja" ? ruby(q.choices[i]) : h(q.choices[i]);
     return '<button type="button" class="choice ' + (lang === "ko" ? "ko" : "") + '" data-i="' + i + '" lang="' + lang + '"><span class="no" aria-hidden="true">' +
@@ -623,7 +747,133 @@
   function speechFor(q) {
     if (q.kind === "vocab") return q.reveal.reading;
     if (isFill(q)) return C.kanaOf(q.prompt.replace("＿＿", q.choices[q.answer]));
-    return "";
+    return ""; // 독해는 글이 길고, 청해는 아래 플레이어로 다시 듣는다
+  }
+
+  // ---------- 청해 ----------
+  // 대본은 답하기 전에 숨긴다. 답한 뒤에는 줄마다 번역을 붙이고, 줄을 누르면 그 줄만 다시 들려준다
+  // ('어디서 놓쳤는지'를 찾는 것이 청해 복습의 핵심). 일본어 음성이 없는 기기에서는 처음부터 대본으로 푼다.
+  var lisPrefs = { slow: false }; // 천천히 듣기는 앱을 닫을 때까지 유지한다
+  function lisRate(level, slow) {
+    var base = level === "n5" || level === "n4" ? 0.9 : 1; // 초급은 시험 음성도 조금 느리다
+    return slow ? base * 0.72 : base;
+  }
+  function lisShowsText(revealed) { return !!revealed || voiceState() === "none"; }
+  function lisAudio() { return canSpeak && voiceState() !== "none"; } // 일본어 음성이 없으면 다른 언어 음성이 엉터리로 읽으므로 버튼을 두지 않는다
+  var SPK_LABEL = { F: "여", M: "남", N: "해설" };
+  // 대본 자리: 글로 푸는 경우(글로 보기·음성 없음)는 선택지 위, 소리로 들은 경우는 답한 뒤 해설 아래(lisReviewHtml).
+  // 소리로 듣고 답한 순간 선택지 위에 대본을 끼워 넣으면 방금 누른 선택지가 화면 아래로 밀려난다.
+  function listenPromptHtml(q, answered, revealed) {
+    var L = q.lis, T = C.LISTEN_TYPES[L.t], show = lisShowsText(revealed);
+    var html = '<div class="lplayer" id="lplayer">' +
+      (lisAudio() ? '<button type="button" class="btn lplay" id="lplay" aria-pressed="false">▶ 듣기</button>' +
+        '<button type="button" class="btn secondary small lslow" id="lslow" aria-pressed="' + lisPrefs.slow + '">🐢 천천히</button>' : "") +
+      '<span class="lstat small muted" id="lstat" aria-live="polite">' +
+        (voiceState() === "none" ? "이 기기에는 일본어 음성이 없어 대본으로 풉니다." : "") + "</span></div>";
+    // 시험지에 인쇄되는 질문(과제·포인트 이해, 발화 표현의 상황)은 처음부터 보여 준다
+    if (L.q && T.q !== "after") html += '<p class="lq" lang="ja">' + ruby(L.q) + "</p>";
+    else if (!show && !answered) html += '<p class="small muted lnote">' + (L.t === "resp" ? "말과 대답은" : "질문과 선택지는") + " 소리로만 나옵니다. 끝까지 듣고 번호를 고르세요.</p>";
+    if (show) html += scriptHtml(q, answered);
+    else if (!answered) html += '<button type="button" class="link-btn lreveal" id="lreveal">안 들리면 글로 보기</button>';
+    return html;
+  }
+  // 소리로 듣고 푼 문제의 복습 대본(해설 아래). 글로 푼 문제는 선택지 위 대본에 번역이 붙으므로 비운다.
+  function lisReviewHtml(q, revealed) {
+    if (lisShowsText(revealed)) return "";
+    return scriptHtml(q, true) + (lisAudio() ? '<p class="small muted ltip">🎧 복습법: 정답이 갈린 줄을 눌러 다시 듣고, 소리 내어 따라 말해 보세요(섀도잉). 귀와 입이 같이 익어야 다음에 들립니다.</p>' : "");
+  }
+  function scriptHtml(q, answered) {
+    var parts = C.listeningParts(q), L = q.lis, T = C.LISTEN_TYPES[L.t], rows = [];
+    function idx(role, key, val) {
+      for (var k = 0; k < parts.length; k++) if (parts[k].role === role && (key == null || parts[k][key] === val)) return k;
+      return -1;
+    }
+    var tap = lisAudio();
+    function row(k, sp, tag, ja, ko) {
+      return "<li>" + (tap && k >= 0 ? '<button type="button" class="lline" data-p="' + k + '">' : '<div class="lline">') +
+        '<span class="spk ' + sp.toLowerCase() + '">' + tag + '</span><span lang="ja">' + ruby(ja) + "</span>" +
+        (tap && k >= 0 ? '<span class="lsay" aria-hidden="true">🔊</span></button>' : "</div>") +
+        (answered && ko ? '<div class="lko">' + h(ko) + "</div>" : "") + "</li>";
+    }
+    if (L.sit) rows.push(row(idx("sit"), "N", SPK_LABEL.N, L.sit, ""));
+    L.s.forEach(function (ln, i) { rows.push(row(idx("line", "li", i), ln[0], SPK_LABEL[ln[0]], ln[1], ln[2])); });
+    if (L.q && T.q === "after") rows.push(row(idx("q"), "N", "질문", L.q, ""));
+    // 선택지는 아래 선택지 칸에 글로 나오므로, 대본에는 답한 뒤 '그 선택지만 다시 듣기'용으로만 둔다
+    if (T.spoken && answered && tap) q.choices.forEach(function (c, i) {
+      var p = parts[idx("choice", "ci", i)];
+      rows.push(row(idx("choice", "ci", i), p ? p.sp : "N", String(i + 1), c, q.ck[i]));
+    });
+    if (!rows.length) return "";
+    return '<div class="lscript"><div class="lscript-head small muted">대본' + (answered && tap ? " · 줄을 누르면 그 줄만 다시 들려줍니다" : "") + "</div>" +
+      '<ol class="lines">' + rows.join("") + "</ol></div>";
+  }
+  function lisChoiceHtml(q, i, st) {
+    var no = '<span class="no" aria-hidden="true">' + (i + 1) + "</span>";
+    if (st === 0) return '<button type="button" class="choice lnum" data-i="' + i + '" aria-label="' + (i + 1) + '번">' + no + "</button>";
+    return '<button type="button" class="choice" data-i="' + i + '" lang="ja">' + no + "<span>" + ruby(q.choices[i]) +
+      (st === 2 && q.ck ? '<span class="cko" lang="ko">' + h(q.ck[i]) + "</span>" : "") + "</span></button>";
+  }
+  // 답하기 전의 선택지 칸: 소리로 듣는 유형은 번호만(시험지와 같게), 글로 보기를 눌렀거나 음성이 없으면 글로
+  function lisChoiceState(q, answered, revealed) {
+    if (answered) return 2;
+    return C.LISTEN_TYPES[q.mode].spoken && !lisShowsText(revealed) ? 0 : 1;
+  }
+  // 플레이어 버튼을 잇는다. opt.auto: 바로 재생, opt.onReveal: '글로 보기'·음성 없음이 확인됐을 때 다시 그리기
+  function bindListening(q, opt) {
+    opt = opt || {};
+    var parts = C.listeningParts(q), plays = 0, playing = false, hint = "";
+    var btn = document.getElementById("lplay"), slowBtn = document.getElementById("lslow"), stat = document.getElementById("lstat");
+    var speaking = parts.filter(function (p) { return p.role === "line" || p.role === "choice"; }).length;
+    function setStat(t) { if (stat) stat.textContent = t; }
+    function label() {
+      if (!btn) return;
+      btn.textContent = playing ? "■ 멈춤" : plays ? "↺ 다시 듣기" : "▶ 듣기";
+      btn.setAttribute("aria-pressed", playing);
+    }
+    function mark(k) {
+      $view.querySelectorAll(".lline.speaking").forEach(function (el) { el.classList.remove("speaking"); });
+      var el = k >= 0 ? $view.querySelector('.lline[data-p="' + k + '"]') : null;
+      if (el) el.classList.add("speaking");
+    }
+    function run(list, offset, whole) {
+      if (!lisAudio()) return;
+      playing = true;
+      if (whole) plays++;
+      label();
+      var said = 0;
+      speakParts(list, lisRate(q.level, lisPrefs.slow), {
+        line: function (k, p) {
+          mark(offset + k);
+          if (whole && (p.role === "line" || p.role === "choice")) said++;
+          setStat(hint || (whole ? "듣는 중… " + (speaking ? said + " / " + speaking : "") : "이 줄을 다시 듣는 중…"));
+        },
+        end: function () { playing = false; label(); mark(-1); setStat(hint || (plays ? "들은 횟수 " + plays + "회" + (lisPrefs.slow ? " · 천천히" : "") : "")); },
+        fail: function (why) {
+          playing = false; label(); mark(-1);
+          setStat(why === "not-allowed" ? "▶ 듣기를 눌러 주세요." : "소리를 낼 수 없어요. 음량·무음 모드를 확인하거나 '글로 보기'를 쓰세요.");
+        },
+        silent: function () { hint = "소리가 들리지 않으면 음량·무음 모드를 확인하거나 '글로 보기'를 쓰세요."; setStat(hint); }
+      });
+    }
+    if (btn) btn.addEventListener("click", function () {
+      if (playing) { stopSpeech(); playing = false; label(); mark(-1); setStat("멈췄어요. 다시 누르면 처음부터 들려줍니다."); return; }
+      run(parts, 0, true);
+    });
+    if (slowBtn) slowBtn.addEventListener("click", function () {
+      lisPrefs.slow = !lisPrefs.slow;
+      slowBtn.setAttribute("aria-pressed", lisPrefs.slow);
+      if (playing) run(parts, 0, true); // 듣는 중에 바꾸면 그 속도로 처음부터
+      else setStat(lisPrefs.slow ? "천천히 들려줍니다." : "보통 속도로 들려줍니다.");
+    });
+    $view.querySelectorAll("button.lline").forEach(function (b) {
+      b.addEventListener("click", function () { var k = +b.dataset.p; if (parts[k]) run([parts[k]], k, false); });
+    });
+    var rv = document.getElementById("lreveal");
+    if (rv && opt.onReveal) rv.addEventListener("click", function () { stopSpeech(); opt.onReveal(); });
+    // 음성 목록이 늦게 와서 일본어 음성이 없다고 확인되면 대본으로 바꾼다
+    onVoices = function () { if (voiceState() === "none" && document.getElementById("lreveal") && opt.onReveal) { stopSpeech(); opt.onReveal(); } };
+    if (opt.auto && lisAudio()) run(parts, 0, true);
+    else label();
   }
   // ---------- 학습자 관점의 피드백 ----------
   // 틀렸을 때 '정답'만 보여 주면 같은 혼동을 또 한다. 내가 고른 것이 무엇이었는지 대비시켜 보여 준다.
@@ -638,6 +888,8 @@
       if (q.mode === "reading") return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + h(choice) +
         "</span> — 이런 읽기의 말은 없어요. 장음·촉음·탁점을 한 글자씩 비교해 보세요.</div>";
     }
+    if (q.kind === "listening" && q.ck) return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + ruby(choice) + "</span> = " + h(q.ck[picked]) +
+      (q.mode === "utter" || q.mode === "resp" ? " — 왜 이 장면에 안 어울리는지 아래 해설을 보세요." : " — 대본 어디에서 갈렸는지 찾아보세요.") + "</div>";
     if (isFill(q) || q.kind === "reading") return '<div class="contrast"><span class="tag">내가 고른 답</span><span lang="ja">' + ruby(choice) + "</span> — 아래 해설에서 왜 안 되는지 확인하세요.</div>";
     return "";
   }
@@ -668,6 +920,8 @@
     } else if (isFill(q)) {
       body = '<div class="small"><span class="pill primary" lang="ja">' + ruby(q.point) + "</span></div>" +
         '<div class="ko-line">' + h(q.ko) + "</div>" + pickedContrast(q, picked) + '<p class="ex">' + h(q.ex) + "</p>";
+    } else if (q.kind === "listening") {
+      body = (q.ko ? '<div class="ko-line">' + h(q.ko) + "</div>" : "") + pickedContrast(q, picked) + '<p class="ex">' + h(q.ex) + "</p>";
     } else {
       body = (q.ko ? '<div class="ko-line">질문: ' + h(q.ko) + "</div>" : "") + '<p class="ex">' + h(q.ex) + "</p>" +
         '<details class="small" style="margin-top:8px"><summary>본문 번역 보기</summary><p>' + h(q.passage.ko) + "</p></details>";
@@ -688,9 +942,25 @@
       if (idx >= qs.length) return true;
       return confirm("학습을 그만둘까요? 지금까지 푼 문제는 기록됩니다.");
     };
+    var revealed = false; // 청해: 이 문제에서 '글로 보기'를 눌렀는지
+    function drawChoices(q) {
+      var box = document.getElementById("choices");
+      var st = q.kind === "listening" ? lisChoiceState(q, answered, revealed) : 2;
+      box.className = "choices" + (st === 0 ? " nums n" + q.choices.length : "");
+      box.innerHTML = q.choices.map(function (_, i) { return choiceHtml(q, i, st); }).join("");
+      box.querySelectorAll(".choice").forEach(function (b) {
+        b.addEventListener("click", function () { pick(+b.dataset.i); });
+      });
+    }
+    function drawListening(q, auto) {
+      document.getElementById("prompt").innerHTML = promptHtml(q, answered, revealed);
+      bindListening(q, { auto: auto, onReveal: function () { revealed = true; drawListening(q, false); if (!answered) drawChoices(q); } });
+    }
     function draw() {
       var q = qs[idx];
       answered = false;
+      revealed = false;
+      stopSpeech();
       shownAt = Date.now();
       var done = Math.min(idx, total);
       $view.innerHTML =
@@ -698,25 +968,26 @@
         '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '"><i style="width:' + (done * 100 / total) + '%"></i></div>' +
         '<span class="count">' + Math.min(idx + 1, qs.length) + " / " + qs.length + "</span></div>" +
         '<div class="q-card"><div class="q-meta"><span class="pill primary">' + C.LEVEL_LABEL[q.level] + "</span>" +
-          '<span class="pill">' + KIND_LABEL[q.kind] + (q.kind === "vocab" ? " · " + MODE_LABEL[q.mode] : "") + "</span>" +
+          '<span class="pill">' + KIND_LABEL[q.kind] + (q.kind === "vocab" ? " · " + MODE_LABEL[q.mode] : q.kind === "listening" ? " · " + LTYPE_LABEL[q.mode] : "") + "</span>" +
           (q.retry ? '<span class="pill accent">다시</span>' : "") + "</div>" +
-          '<p class="q-instr">' + instrFor(q) + "</p>" + '<div id="prompt">' + promptHtml(q, false) + "</div>" +
-          '<div class="choices" id="choices">' + q.choices.map(function (_, i) { return choiceHtml(q, i); }).join("") + "</div>" +
+          '<p class="q-instr">' + instrFor(q) + "</p>" + '<div id="prompt">' + (q.kind === "listening" ? "" : promptHtml(q, false)) + "</div>" +
+          '<div class="choices" id="choices"></div>' +
         "</div>" +
         '<div id="fb"></div><div class="next-bar" id="next-bar" hidden><button class="btn block" id="next">다음 →</button>' +
         '<div class="kbd-hint">키보드: 1~4 선택 · Enter 다음</div></div>';
       document.getElementById("quit").addEventListener("click", function () { go(opt.back); });
-      $view.querySelectorAll(".choice").forEach(function (b) {
-        b.addEventListener("click", function () { pick(+b.dataset.i); });
-      });
+      drawChoices(q);
+      // 청해는 화면이 뜨면 바로 들려준다(다음 버튼을 누른 그 동작으로 재생이 허락된다)
+      if (q.kind === "listening") drawListening(q, true);
       document.getElementById("next").addEventListener("click", next);
-      var first = $view.querySelector(".choice");
+      var first = $view.querySelector(q.kind === "listening" ? "#lplay, .choice" : ".choice");
       if (first && matchMedia("(hover: hover)").matches) first.focus({ preventScroll: true });
     }
     function pick(i) {
       if (answered) return;
       answered = true;
       var q = qs[idx], correct = i === q.answer;
+      if (q.kind === "listening") { stopSpeech(); drawChoices(q); } // 번호만 보이던 선택지를 글과 번역으로 바꾼다
       recordAnswer(q, correct, { noSrs: q.retry, retry: q.retry, ms: Date.now() - shownAt });
       if (!q.retry) results.push({ q: q, correct: correct, picked: i });
       $view.querySelectorAll(".choice").forEach(function (b) {
@@ -726,13 +997,14 @@
         else if (k === i) b.classList.add("wrong");
         else b.classList.add("dim");
       });
-      document.getElementById("prompt").innerHTML = promptHtml(q, true);
-      document.getElementById("fb").innerHTML = feedbackHtml(q, correct, i, true);
+      document.getElementById("fb").innerHTML = feedbackHtml(q, correct, i, true) + (q.kind === "listening" ? lisReviewHtml(q, revealed) : "");
+      if (q.kind === "listening") drawListening(q, false); // 해설 아래 대본의 줄 버튼까지 함께 잇는다
+      else document.getElementById("prompt").innerHTML = promptHtml(q, true);
       var sayBtn = document.getElementById("say");
       if (sayBtn) sayBtn.addEventListener("click", function () { speak(speechFor(q)); });
       if (S.settings.tts) speak(speechFor(q));
       // 틀린 단어·문법은 세션 끝에 한 번 더 (오늘의 학습)
-      if (!correct && opt.requeueWrong && q.kind !== "reading" && !requeued[q.id]) {
+      if (!correct && opt.requeueWrong && q.kind !== "reading" && q.kind !== "listening" && !requeued[q.id]) {
         requeued[q.id] = 1;
         var again = reshuffled(q);
         again.retry = true;
@@ -750,6 +1022,7 @@
       var copy = {};
       Object.keys(q).forEach(function (k) { copy[k] = q[k]; });
       copy.choices = order.map(function (i) { return q.choices[i]; });
+      if (q.ck) copy.ck = order.map(function (i) { return q.ck[i]; }); // 청해 선택지 번역도 같은 순서로
       copy.answer = order.indexOf(q.answer);
       return copy;
     }
@@ -762,6 +1035,7 @@
     }
     function finish() {
       leaveGuard = null;
+      stopSpeech();
       setSession(false);
       requestPersist();
       var correct = results.filter(function (r) { return r.correct; }).length;
@@ -809,14 +1083,22 @@
     } else if (isFill(q)) {
       head = '<span lang="ja">' + ruby(q.prompt.replace("＿＿", "【" + q.choices[q.answer] + "】")) + "</span>";
       ans = h(q.ko);
+    } else if (q.kind === "listening") {
+      // 즉시 응답은 질문이 없으니 들려준 한마디를, 나머지는 질문을 머리로
+      var L = q.lis;
+      head = '<span class="pill" style="margin-right:6px">' + LTYPE_LABEL[q.mode] + '</span><span lang="ja">' + ruby(L.q || (L.s[0] ? L.s[0][1] : "")) + "</span>";
+      ans = "정답: " + '<span lang="ja">' + ruby(q.choices[q.answer]) + "</span> · " + h(q.ck ? q.ck[q.answer] : "");
     } else {
       head = '<span lang="ja">' + ruby(q.prompt) + "</span>";
       ans = "정답: " + '<span lang="ja">' + ruby(q.choices[q.answer]) + "</span>";
     }
-    var ex = q.ex ? '<details><summary>해설</summary><p>' + h(q.ex) + "</p></details>" : "";
+    var ex = q.ex ? '<details><summary>' + (q.kind === "listening" ? "해설·대본" : "해설") + '</summary><p>' + h(q.ex) + "</p>" +
+      (q.kind === "listening" ? '<ol class="lines small">' + q.lis.s.map(function (ln) {
+        return '<li><span class="spk ' + ln[0].toLowerCase() + '">' + SPK_LABEL[ln[0]] + '</span><span lang="ja">' + ruby(ln[1]) + '</span><div class="lko">' + h(ln[2]) + "</div></li>";
+      }).join("") + "</ol>" : "") + "</details>" : "";
     // 결과 화면에서는 내가 고른 답을 정답 옆에 둔다 — '무엇과 헷갈렸는지'가 다음에 같은 실수를 막는다
     var mine = picked >= 0 && picked !== q.answer ? '<div class="mine">내 답: <span lang="' + q.choiceLang + '">' +
-      (q.choiceLang === "ja" ? ruby(q.choices[picked]) : h(q.choices[picked])) + "</span></div>" : "";
+      (q.choiceLang === "ja" ? ruby(q.choices[picked]) : h(q.choices[picked])) + "</span>" + (q.ck ? " · " + h(q.ck[picked]) : "") + "</div>" : "";
     return '<div class="wrong-row"><div class="top"><div class="q">' + head + '</div><span class="pill">' + KIND_LABEL[q.kind] + "</span></div>" +
       '<div class="a">' + ans + "</div>" + mine + ex + "</div>";
   }
@@ -937,6 +1219,7 @@
       });
       var goBtn = document.getElementById("wrong-go");
       if (goBtn) goBtn.addEventListener("click", function () {
+        if (shown.some(function (x) { return x.q.kind === "listening"; })) primeSpeech();
         runSession({ title: "오답 다시 풀기", questions: shown.slice(0, 30).map(function (x) { return x.q; }), back: "#/wrong" });
       });
       var clr = document.getElementById("wrong-clear");
@@ -956,6 +1239,8 @@
     (data.ctx || []).forEach(function (x) { byC[C.ctxId(level, x)] = x; });
     data.reading.forEach(function (r) { r.qs.forEach(function (_, qi) { byRid[C.readingQId(level, r, qi)] = [r, qi]; }); });
     data.vocab.forEach(function (v) { byV[C.vocabId(level, v)] = v; });
+    var byL = {};
+    (data.listening || []).forEach(function (x) { byL[C.listeningId(level, x)] = x; });
     var out = [];
     Object.keys(S.wrong).forEach(function (id) {
       var w = S.wrong[id];
@@ -967,6 +1252,7 @@
       } else if (byGid[id]) q = C.buildGrammarQuestion(level, byGid[id]);
       else if (byC[id]) q = C.buildCtxQuestion(level, byC[id]);
       else if (byRid[id]) q = C.buildReadingQuestions(level, byRid[id][0])[byRid[id][1]];
+      else if (byL[id]) q = C.buildListeningQuestion(level, byL[id]);
       if (!q) { delete S.wrong[id]; return; } // 데이터에서 사라진 문항
       out.push({ id: id, n: w.n, q: q });
     });
@@ -1030,7 +1316,15 @@
   // 푸는 중인 모의고사는 따로 저장해 둔다. 휴대폰은 뒤로 보낸 앱을 수시로 종료하는데,
   // 40~60분짜리 답안이 통째로 사라지면 다시 풀 마음이 사라진다. 제출하거나 그만두면 지운다.
   var MOCK_KEY = "jlptpwa:mock";
-  var SEC_LABEL = { vocab: "문자·어휘", grammar: "문법", reading: "독해" };
+  var SEC_LABEL = { vocab: "문자·어휘", grammar: "문법", reading: "독해", listening: "청해" };
+  // 저장된 청해 문항은 화면이 그대로 읽어 쓰므로 모양을 확인한다(손상된 저장값이 화면을 막지 않게)
+  function validLis(q) {
+    var L = q.lis;
+    return isObj(L) && !!C.LISTEN_TYPES[L.t] && L.t === q.mode && typeof L.sit === "string" && typeof L.q === "string" &&
+      Array.isArray(L.s) && L.s.every(function (ln) { return Array.isArray(ln) && (ln[0] === "F" || ln[0] === "M") && typeof ln[1] === "string" && typeof ln[2] === "string"; }) &&
+      (L.t !== "resp" || L.s.length === 1) &&
+      Array.isArray(q.ck) && q.ck.length === q.choices.length && q.ck.every(function (c) { return typeof c === "string"; });
+  }
   function loadSavedMock() {
     try {
       var m = JSON.parse(localStorage.getItem(MOCK_KEY));
@@ -1039,7 +1333,8 @@
       var ok = m.questions.every(function (q) {
         return isObj(q) && SEC_LABEL[q.section] && KIND_LABEL[q.kind] && typeof q.prompt === "string" && typeof q.id === "string" &&
           Array.isArray(q.choices) && q.choices.length >= 2 && q.choices.every(function (c) { return typeof c === "string"; }) &&
-          q.answer >= 0 && q.answer < q.choices.length && (q.kind !== "reading" || isObj(q.passage)) && (q.kind !== "vocab" || isObj(q.reveal));
+          q.answer >= 0 && q.answer < q.choices.length && (q.kind !== "reading" || isObj(q.passage)) && (q.kind !== "vocab" || isObj(q.reveal)) &&
+          (q.kind !== "listening" || validLis(q));
       });
       if (!ok) return null;
       return {
@@ -1072,7 +1367,8 @@
         '<div class="sec-row"><span>문자·어휘</span><b>' + bp.vocab + "문제</b></div>" +
         '<div class="sec-row"><span>문법</span><b>' + bp.grammar + "문제</b></div>" +
         '<div class="sec-row"><span>독해</span><b>' + bp.reading + "지문</b></div>" +
-        '<p class="small muted">실제 시험을 줄인 연습판입니다. 풀이 중에는 정답을 보여 주지 않고, 제출 후 한꺼번에 채점합니다. 청해는 포함하지 않습니다. 점수는 참고용이며 실제 JLPT 척도 점수와 다릅니다. 실제 ' +
+        '<div class="sec-row"><span>청해</span><b>' + bp.listening + "문제</b></div>" +
+        '<p class="small muted">실제 시험을 줄인 연습판입니다. 풀이 중에는 정답을 보여 주지 않고, 제출 후 한꺼번에 채점합니다. 청해는 기기의 일본어 음성으로 문제가 뜨자마자 들려줍니다. 실제 시험은 한 번만 들려주니 다시 듣기는 아껴 쓰세요(일본어 음성이 없는 기기는 대본을 보고 풉니다). 점수는 참고용이며 실제 JLPT 척도 점수와 다릅니다. 실제 ' +
         C.LEVEL_LABEL[level] + " 합격 기준은 180점 만점에 " + C.PASS[level] + "점 이상이고, 구분별 기준점도 있습니다.</p>" +
         '<p class="small muted" style="margin:0">풀다가 앱을 닫아도 답안과 남은 시간이 저장돼 이어서 풀 수 있습니다.</p>' +
         '<button class="btn block" id="mock-start">시작하기</button></div>' +
@@ -1080,6 +1376,7 @@
     document.getElementById("mock-start").addEventListener("click", function () {
       if (loadSavedMock() && !confirm("풀던 모의고사를 버리고 새로 시작할까요?")) return;
       clearSavedMock();
+      primeSpeech();
       this.disabled = true;
       loadLevel(level).then(stillHere(function (data) { startMock(C.buildMock(level, data)); })).catch(stillHere(loadError));
     });
@@ -1087,6 +1384,7 @@
     if (rb) rb.addEventListener("click", function () {
       var m = loadSavedMock();
       if (!m) return render();
+      primeSpeech();
       this.disabled = true;
       // 해설의 '내가 고른 답' 대비와 예문은 그 급수 데이터에서 찾는다
       loadLevel(m.level).then(stillHere(function () { startMock({ level: m.level, minutes: m.minutes, questions: m.questions }, m); })).catch(stillHere(loadError));
@@ -1122,14 +1420,17 @@
           answers: answers, flags: flags, idx: idx, remaining: remaining(), elapsed: elapsed() }));
       } catch (e) { /* 저장 공간이 없으면 이어 풀기만 못 한다 — 시험은 계속 */ }
     };
+    var heard = {}, shownText = {}; // 청해: 이미 한 번 들려준 문제, '글로 보기'를 누른 문제
     function draw() {
-      var q = qs[idx];
+      var q = qs[idx], isLis = q.kind === "listening";
+      var st = isLis ? lisChoiceState(q, false, shownText[idx]) : 2;
+      stopSpeech();
       $view.innerHTML =
         '<div class="exam-head"><button class="close-btn" id="mquit" aria-label="그만두기">✕</button>' +
         '<span class="timer" id="timer" role="timer" aria-label="남은 시간">' + fmtClock(remaining()) + "</span>" +
         '<span class="pill">' + SEC_LABEL[q.section] + '</span><span class="count small muted" style="margin-left:auto">' + (idx + 1) + " / " + qs.length + "</span></div>" +
-        '<div class="q-card"><p class="q-instr">' + instrFor(q) + "</p>" + promptHtml(q, false) +
-          '<div class="choices">' + q.choices.map(function (_, i) { return choiceHtml(q, i); }).join("") + "</div></div>" +
+        '<div class="q-card"><p class="q-instr">' + instrFor(q) + "</p>" + promptHtml(q, false, shownText[idx]) +
+          '<div class="choices' + (st === 0 ? " nums n" + q.choices.length : "") + '">' + q.choices.map(function (_, i) { return choiceHtml(q, i, st); }).join("") + "</div></div>" +
         '<div class="row" style="margin-top:12px;gap:8px"><button class="btn secondary small" id="mprev"' + (idx === 0 ? " disabled" : "") + ">← 이전</button>" +
           '<button class="btn secondary small" id="mflag" aria-pressed="' + !!flags[idx] + '">' + (flags[idx] ? "★ 표시됨" : "☆ 나중에 보기") + "</button>" +
           '<button class="btn small" id="mnext" style="margin-left:auto">' + (idx === qs.length - 1 ? "제출" : "다음 →") + "</button></div>" +
@@ -1168,6 +1469,12 @@
       $view.querySelectorAll("#qnav button").forEach(function (b) {
         b.addEventListener("click", function () { idx = +b.dataset.i; draw(); window.scrollTo(0, 0); });
       });
+      // 청해는 처음 볼 때만 바로 들려준다 — 답을 고치러 돌아올 때마다 다시 울리면 방해가 된다
+      if (isLis) {
+        var cur = idx;
+        bindListening(q, { auto: !heard[cur], onReveal: function () { shownText[cur] = 1; if (idx === cur) draw(); } });
+        heard[cur] = 1;
+      }
       mockPersist();
     }
     function trySubmit() {
@@ -1177,6 +1484,7 @@
     }
     function submit() {
       stopTimers();
+      stopSpeech();
       leaveGuard = null;
       mockPersist = null;
       clearSavedMock();
@@ -1207,7 +1515,7 @@
     };
   }
   function showMockResult(mock, qs, answers, sc, secs) {
-    var secHtml = ["vocab", "grammar", "reading"].map(function (k) {
+    var secHtml = ["vocab", "grammar", "reading", "listening"].map(function (k) {
       var s = sc.sections[k];
       if (!s) return "";
       var p = pct(s.correct, s.total);
@@ -1221,7 +1529,7 @@
       '<div class="card result-score"><div class="big">' + sc.pct + '<span style="font-size:24px">%</span></div>' +
         '<div class="muted">' + sc.total + "문제 중 " + sc.correct + "개 정답 · " + Math.floor(secs / 60) + "분 " + (secs % 60) + "초</div></div>" +
       '<div class="card">' + secHtml + '<p class="small muted" style="margin:6px 0 0">' +
-        (sc.pct >= 70 ? "안정권에 가까워요. 실전에서는 청해도 함께 준비하세요." : "가장 약한 영역은 <b>" + SEC_LABEL[weakest] + "</b>입니다. 연습 탭에서 집중해 보세요.") +
+        (sc.pct >= 70 ? "안정권에 가까워요. 틀린 문제를 다시 보고 이 흐름을 유지하세요." : "가장 약한 영역은 <b>" + SEC_LABEL[weakest] + "</b>입니다. 연습 탭에서 집중해 보세요.") +
         " · 이 비율은 앱의 참고 지표이며 실제 합격 여부를 뜻하지 않습니다.</p></div>" +
       '<p class="section-title">문제 다시 보기</p><div class="qnav" id="rnav">' + qs.map(function (q, i) {
         return '<button type="button" data-i="' + i + '" class="' + (answers[i] === q.answer ? "ok" : "ng") + '" aria-label="' + (i + 1) + "번 " + (answers[i] === q.answer ? "정답" : "오답") + '">' + (i + 1) + "</button>";
@@ -1229,11 +1537,14 @@
       '<div class="stack" style="margin-top:16px"><a class="btn block secondary" href="#/wrong">오답 노트로</a><a class="btn block ghost" href="#/home">홈으로</a></div>';
     function show(i) {
       var q = qs[i], a = answers[i];
+      stopSpeech(); // 앞 문제의 대본을 읽던 중이면 멈춘다
       document.getElementById("rview").innerHTML = '<div class="q-card"><div class="q-meta"><span class="pill">' + (i + 1) + "번 · " + SEC_LABEL[q.section] + "</span></div>" +
         promptHtml(q, true) + '<div class="choices">' + q.choices.map(function (_, k) {
           return choiceHtml(q, k).replace('class="choice', 'disabled class="choice ' + (k === q.answer ? "correct" : k === a ? "wrong" : "dim"));
         }).join("") + "</div>" + (a < 0 ? '<p class="small muted">답하지 않은 문제입니다.</p>' : "") + "</div>" +
-        feedbackHtml(q, a === q.answer, a, false).replace(/<button[^>]*id="say"[^>]*>.*?<\/button>/, "");
+        feedbackHtml(q, a === q.answer, a, false).replace(/<button[^>]*id="say"[^>]*>.*?<\/button>/, "") +
+        (q.kind === "listening" ? lisReviewHtml(q, false) : "");
+      if (q.kind === "listening") bindListening(q, {}); // 다시 보기에서도 줄을 눌러 다시 듣는다
     }
     $view.querySelectorAll("#rnav button").forEach(function (b) {
       b.addEventListener("click", function () { show(+b.dataset.i); document.getElementById("rview").scrollIntoView({ behavior: "smooth", block: "start" }); });
@@ -1252,6 +1563,8 @@
         selRow("set-goal", "하루 목표", "홈 화면 목표 링의 기준", [10, 20, 30, 50, 80, 100], st.goal, "문제") +
         switchRow("set-furi", "후리가나 표시", "N5·N4 문장의 한자 위에 읽는 법 표시", st.furigana) +
         switchRow("set-tts", "답한 뒤 자동 발음", canSpeak ? "기기의 일본어 음성으로 읽어 줍니다" : "이 기기는 음성 합성을 지원하지 않습니다", st.tts, !canSpeak) +
+        '<div class="set-row"><div><div class="lbl">청해 음성</div><div class="desc" id="voice-desc">' + h(voiceDesc()) + "</div></div>" +
+          '<button class="btn small secondary" id="voice-test"' + (canSpeak ? "" : " disabled") + ">들어 보기</button></div>" +
         '<div class="set-row"><div><div class="lbl">화면 테마</div></div><select class="sel" id="set-theme" aria-label="화면 테마">' +
           [["system", "시스템 설정"], ["light", "라이트"], ["dark", "다크"]].map(function (o) {
             return '<option value="' + o[0] + '"' + (st.theme === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
@@ -1275,6 +1588,11 @@
     document.getElementById("set-goal").addEventListener("change", function (e) { st.goal = +e.target.value; if (save()) toast("저장했습니다."); });
     document.getElementById("set-furi").addEventListener("change", function (e) { st.furigana = e.target.checked; save(); });
     document.getElementById("set-tts").addEventListener("change", function (e) { st.tts = e.target.checked; save(); if (st.tts) speak("こんにちは"); });
+    // 청해가 어떤 목소리로 나오는지 미리 확인한다 — '소리가 안 나요'의 원인을 여기서 가린다
+    document.getElementById("voice-test").addEventListener("click", function () {
+      speakParts([{ sp: "F", text: "すみません、えきは どこですか。", gap: 500 }, { sp: "M", text: "えきなら、この みちを まっすぐ いって ください。", gap: 0 }], 1);
+    });
+    onVoices = function () { var vd = document.getElementById("voice-desc"); if (vd) vd.textContent = voiceDesc(); };
     document.getElementById("set-theme").addEventListener("change", function (e) { st.theme = e.target.value; save(); applyTheme(); });
     document.getElementById("exp").addEventListener("click", function () { exportData(); routes.settings(); });
     var si = document.getElementById("set-install");

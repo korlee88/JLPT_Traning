@@ -296,6 +296,8 @@ body.in-session .toast { bottom: 24px; }
   .choices.two-col { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 360px) {
+  /* 칸이 많은 선택줄(오답 노트 6칸·연습 유형 5칸)은 글자를 쪼개지 말고 두 줄로 넘긴다 */
+  .seg button { flex: 1 1 auto; white-space: nowrap; padding-left: 6px; padding-right: 6px; font-size: 14px; }
   main { padding-left: 12px; padding-right: 12px; }
   .q-word { font-size: 38px; }
   .hero .counts b { font-size: 24px; }
@@ -350,3 +352,39 @@ button.word-row { cursor: pointer; }
 #ls button { flex: 1 1 auto; padding: 6px 8px; white-space: nowrap; }
 .jump-q { display: block; margin: 0 0 8px auto; }
 #q-ask { scroll-margin-top: 12px; } /* 이동 버튼으로 올렸을 때 질문이 화면 끝에 붙지 않게 */
+
+/* ---------- 청해 ---------- */
+.lplayer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }
+.lplayer .lplay { min-width: 132px; }
+.lplayer .lslow[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); }
+.lplayer .lstat { flex: 1 1 100%; min-height: 1.4em; }
+.lq { font-size: 18px; line-height: 2.1; margin: 6px 0 2px; font-weight: 700; }
+.lq rt, .lscript rt, .wrong-row .lines rt { font-size: .5em; color: var(--muted); }
+.lnote { margin: 6px 0 0; }
+.lreveal { display: block; margin-top: 4px; }
+.lscript { background: var(--surface-2); border-radius: 14px; padding: 10px 8px; margin-top: 10px; }
+.lscript-head { padding: 0 6px 6px; }
+.lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.lline { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 6px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; font-size: 16px; line-height: 1.9; text-align: left; }
+button.lline { cursor: pointer; }
+@media (hover: hover) { button.lline:not(.speaking):hover { background: var(--surface); } }
+.lline.speaking { background: var(--primary-soft); }
+.spk { flex: none; min-width: 34px; margin-top: 5px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 800; line-height: 1.6; text-align: center; font-family: var(--font-ko); background: var(--surface); color: var(--muted); }
+.spk.f { background: var(--accent-soft); color: var(--accent); }
+.spk.m { background: var(--primary-soft); color: var(--primary); }
+.lsay { margin-left: auto; padding-left: 4px; font-size: 13px; opacity: .55; }
+.lko { padding: 0 6px 4px 48px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.wrong-row .lines { margin-top: 8px; }
+.wrong-row .lines li { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: flex-start; line-height: 1.9; }
+.wrong-row .lines .lko { flex: 1 1 100%; padding-left: 42px; }
+/* 소리로만 나오는 선택지: 시험지처럼 번호만 */
+.choices.nums { grid-template-columns: repeat(4, 1fr); }
+.choices.nums.n3 { grid-template-columns: repeat(3, 1fr); }
+.choice.lnum { justify-content: center; min-height: 64px; padding: 10px 6px; }
+.choice.lnum .no { width: 36px; height: 36px; font-size: 17px; border-radius: 10px; }
+.choice .cko { display: block; font-family: var(--font-ko); font-size: 14px; line-height: 1.5; color: var(--muted); }
+.choice.correct .cko, .choice.wrong .cko { color: var(--text); }
+/* 소리로 듣고 푼 문제의 복습 대본은 해설 카드 바로 아래 */
+.feedback + .lscript { margin-top: 12px; background: var(--surface); box-shadow: var(--shadow); }
+@media (hover: hover) { .feedback + .lscript button.lline:not(.speaking):hover { background: var(--surface-2); } }
+.ltip { margin: 8px 4px 0; line-height: 1.6; }

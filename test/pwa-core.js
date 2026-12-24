@@ -203,6 +203,91 @@ t("연속 학습일: 오늘 안 했으면 어제부터 센다", () => {
   assert.strictEqual(C.streak({ "2026-12-20": { a: 3 } }, "2026-12-23"), 0);
 });
 
+// ---------- 청해 ----------
+function lisItem(id, t, extra) {
+  const n = C.LISTEN_TYPES[t].n;
+  return Object.assign({ id, t, c: ["あめ", "くもり", "はれ", "ゆき"].slice(0, n), cko: ["비", "흐림", "맑음", "눈"].slice(0, n), a: 1, ex: "해설".repeat(20) }, extra);
+}
+
+t("청해 문항: 선택지·번역·정답이 같은 순서로 섞인다", () => {
+  for (const [l, d] of levels) {
+    for (const x of d.listening || []) {
+      for (let seed = 1; seed <= 12; seed++) {
+        const q = C.buildListeningQuestion(l, x, C.rngFrom(seed));
+        assert.strictEqual(q.id, "l:" + l + ":" + x.id);
+        assert.strictEqual(q.kind, "listening");
+        assert.strictEqual(q.choices[q.answer], x.c[x.a], x.id + " 정답 위치");
+        assert.strictEqual(q.ck.length, q.choices.length);
+        q.choices.forEach((c, i) => assert.strictEqual(q.ck[i], x.cko[x.c.indexOf(c)], x.id + " 번역이 선택지와 어긋남"));
+        assert.deepStrictEqual(q.lis.s, x.s || []);
+        assert.strictEqual(q.ko, x.qko || "");
+      }
+    }
+  }
+});
+
+t("청해 음성: 유형마다 시험과 같은 순서로 읽는다", () => {
+  const roles = (x) => C.listeningParts(C.buildListeningQuestion("n3", x, C.rngFrom(3))).map((p) => p.role + (p.sp === "N" ? "" : ":" + p.sp));
+  const dlg = [["F", "{今日|きょう}は いい {天気|てんき}ですね。", "오늘은 날씨가 좋네요."], ["M", "そうですね。", "그러네요."]];
+  // 과제·포인트 이해: 상황 → 질문 → 대화 → 질문 (선택지는 시험지에 인쇄)
+  assert.deepStrictEqual(roles(lisItem("t1", "task", { sit: "{女|おんな}の{人|ひと}と{男|おとこ}の{人|ひと}が{話|はな}しています。", q: "{男|おとこ}の{人|ひと}は{何|なに}を{買|か}いますか。", s: dlg })),
+    ["sit", "q", "line:F", "line:M", "q"]);
+  // 개요 이해: 상황 → 이야기 → 질문 → 선택지(해설 목소리)
+  assert.deepStrictEqual(roles(lisItem("g1", "gist", { sit: "ラジオで{話|はな}しています。", q: "{何|なに}について{話|はな}していますか。", s: [dlg[0]] })),
+    ["sit", "line:F", "q", "choice", "choice", "choice", "choice"]);
+  // 발화 표현: 상황(질문) → 선택지
+  assert.deepStrictEqual(roles(lisItem("u1", "utter", { q: "{友|とも}だちの{家|いえ}から{帰|かえ}ります。{何|なん}と{言|い}いますか。", s: [] })), ["q", "choice", "choice", "choice"]);
+  // 즉시 응답: 말 건 사람의 상대가 대답한다
+  assert.deepStrictEqual(roles(lisItem("r1", "resp", { s: [dlg[0]] })), ["line:F", "choice:M", "choice:M", "choice:M"]);
+  assert.deepStrictEqual(roles(lisItem("r2", "resp", { s: [["M", "おはよう。", "안녕."]] })), ["line:M", "choice:F", "choice:F", "choice:F"]);
+  // 선택지는 시험 음성처럼 번호를 붙여 읽고(4는 よん), 섞인 순서 그대로 읽는다
+  const q = C.buildListeningQuestion("n3", lisItem("g2", "gist", { sit: "{話|はな}しています。", q: "{何|なに}の{話|はなし}ですか。", s: [dlg[0]] }), C.rngFrom(9));
+  const ch = C.listeningParts(q).filter((p) => p.role === "choice");
+  assert.deepStrictEqual(ch.map((p) => p.text), q.choices.map((c, i) => ["いち", "に", "さん", "よん"][i] + "、" + c));
+  assert.deepStrictEqual(ch.map((p) => p.ci), [0, 1, 2, 3]);
+  // 쉬는 시간: 마지막 말 뒤에는 쉬지 않는다
+  const parts = C.listeningParts(q);
+  assert.strictEqual(parts[parts.length - 1].gap, 0);
+  assert.ok(parts.slice(0, -1).every((p) => p.gap > 0));
+  // 음성용 글: 후리가나는 읽기로, 화면용 띄어쓰기는 뺀다
+  assert.strictEqual(C.ttsText("{今日|きょう}は いい {天気|てんき}ですね。"), "きょうはいいてんきですね。");
+  assert.strictEqual(C.ttsText("会議は　三時からです。"), "会議は三時からです。");
+});
+
+t("모의고사: 청해는 유형 배분대로, 시험 순서로, 맨 끝에", () => {
+  for (const [l, d] of levels) {
+    const bp = C.MOCK[l], mix = C.MOCK_LISTEN[l];
+    assert.ok(bp.listening > 0, l + " 청해 문항 수");
+    assert.strictEqual(Object.values(mix).reduce((a, b) => a + b, 0), bp.listening, l + " 유형 배분 합계");
+    Object.keys(mix).forEach((t) => assert.ok(C.LISTEN_TYPES[t].levels.includes(l), l + "에 없는 유형 " + t));
+    // 실제 데이터: 문항이 모자라면 있는 만큼
+    const real = C.buildMock(l, d, C.rngFrom(4)).questions.filter((q) => q.section === "listening");
+    assert.strictEqual(real.length, Math.min(bp.listening, (d.listening || []).length), l);
+    // 넉넉한 풀: 유형별 수가 배분과 같다
+    const pool = [];
+    C.LISTEN_ORDER.forEach((t) => { if (C.LISTEN_TYPES[t].levels.includes(l)) for (let i = 0; i < 5; i++) pool.push(lisItem(t + i, t, { s: [["F", "はい。", "네."]] })); });
+    for (let seed = 1; seed <= 5; seed++) {
+      const m = C.buildMock(l, Object.assign({}, d, { listening: pool }), C.rngFrom(seed));
+      const ls = m.questions.filter((q) => q.section === "listening");
+      assert.strictEqual(ls.length, bp.listening, l);
+      const by = {};
+      ls.forEach((q) => { by[q.mode] = (by[q.mode] || 0) + 1; });
+      assert.deepStrictEqual(by, mix, l + " 유형 배분");
+      const order = ls.map((q) => C.LISTEN_ORDER.indexOf(q.mode));
+      assert.deepStrictEqual(order, order.slice().sort((a, b) => a - b), l + " 시험 순서");
+      assert.ok(m.questions.slice(-ls.length).every((q) => q.section === "listening"), l + " 청해는 맨 끝");
+      assert.strictEqual(new Set(ls.map((q) => q.id)).size, ls.length, l + " 청해 중복");
+    }
+  }
+  // 한 유형이 모자라면 다른 유형으로 채운다
+  const onlyTwo = [];
+  for (let i = 0; i < 6; i++) { onlyTwo.push(lisItem("t" + i, "task", { s: [["F", "はい。", "네."]] })); onlyTwo.push(lisItem("r" + i, "resp", { s: [["F", "はい。", "네."]] })); }
+  const d3 = levels.find(([l]) => l === "n3")[1];
+  const ls = C.buildMock("n3", Object.assign({}, d3, { listening: onlyTwo }), C.rngFrom(2)).questions.filter((q) => q.section === "listening");
+  assert.strictEqual(ls.length, C.MOCK.n3.listening);
+  assert.ok(ls.every((q) => q.mode === "task" || q.mode === "resp"));
+});
+
 t("배포: 설정 화면 버전과 서비스워커 VERSION이 같다", () => {
   const fs = require("fs"), path = require("path");
   const app = fs.readFileSync(path.join(__dirname, "../pwa/app.js"), "utf8");

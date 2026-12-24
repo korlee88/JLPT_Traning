@@ -69,6 +69,35 @@ async function answerOne(page, pickCorrect) {
   const external = [];
   try {
     const ctx = await browser.newContext({ viewport: PHONE, serviceWorkers: "allow" });
+    // 음성 합성은 기기마다 다르다(일본어 음성이 없는 PC도 많다). 정해진 가짜 음성으로 바꿔 읽은 내용을 기록한다.
+    // sessionStorage ttsStub = "none"이면 일본어 음성이 없는 기기처럼 한국어 음성만 준다.
+    await ctx.addInitScript(() => {
+      if (!("speechSynthesis" in window)) return;
+      let none = false;
+      try { none = sessionStorage.getItem("ttsStub") === "none"; } catch (e) { return; } // about:blank 등 저장소를 못 쓰는 문서
+      const ko = { name: "Microsoft Heami - Korean", lang: "ko-KR", localService: true, default: true, voiceURI: "heami" };
+      const voices = none ? [ko] : [
+        { name: "Microsoft Haruka Desktop - Japanese", lang: "ja-JP", localService: true, default: false, voiceURI: "haruka" },
+        { name: "Microsoft Ichiro Desktop - Japanese", lang: "ja-JP", localService: true, default: false, voiceURI: "ichiro" }, ko];
+      window.__spoken = [];
+      window.SpeechSynthesisUtterance = function (text) { this.text = text; this.lang = ""; this.rate = 1; this.pitch = 1; this.volume = 1; this.voice = null; };
+      let queue = [], cur = null;
+      const pump = () => {
+        if (cur || !queue.length) return;
+        const u = (cur = queue.shift());
+        setTimeout(() => {
+          if (cur !== u) return;
+          if (u.onstart) u.onstart({});
+          setTimeout(() => { if (cur !== u) return; cur = null; if (u.onend) u.onend({}); pump(); }, 20 + u.text.length * 3);
+        }, 5);
+      };
+      speechSynthesis.getVoices = () => voices.slice();
+      speechSynthesis.speak = (u) => {
+        window.__spoken.push({ text: u.text, rate: u.rate, pitch: u.pitch, volume: u.volume, voice: u.voice ? u.voice.name : null, lang: u.lang });
+        queue.push(u); pump();
+      };
+      speechSynthesis.cancel = () => { queue = []; const c = cur; cur = null; if (c && c.onerror) c.onerror({ error: "interrupted" }); };
+    });
     const page = await ctx.newPage();
     page.on("request", (r) => { if (!r.url().startsWith(`http://127.0.0.1:${PORT}/`) && !r.url().startsWith("data:")) external.push(r.url()); });
     const errors = [];
@@ -170,7 +199,7 @@ async function answerOne(page, pickCorrect) {
       await page.goto(BASE + "#/mock");
       await page.click("#mock-start");
       await page.waitForSelector("#timer");
-      assert.match(await page.textContent("#timer"), /^3[45]:00|^34:5\d$/);
+      assert.match(await page.textContent("#timer"), /^45:00$|^44:5\d$/, "N4 모의고사 45분(청해 포함)");
       await page.locator(".choice").first().click();
       assert.strictEqual(await page.locator(".choice.correct, .choice.wrong").count(), 0, "풀이 중에는 채점 표시 없음");
       await page.click("#msubmit");
@@ -335,6 +364,170 @@ async function answerOne(page, pickCorrect) {
       await noOverflow(page, "문맥 어휘 문제");
     });
 
+    // ---------- 청해 ----------
+    const spoken = () => page.evaluate(() => window.__spoken.filter((u) => u.text.trim()).map((u) => ({ text: u.text, rate: u.rate, voice: u.voice })));
+    async function startListening(count) {
+      await page.goto(BASE + "#/home");
+      await page.waitForSelector(".hero");
+      await page.goto(BASE + "#/practice");
+      await page.click('#pk [data-v="listening"]');
+      if (count) await page.click(`#pc [data-v="${count}"]`);
+      await page.click("#pstart");
+      await page.waitForSelector(".q-card");
+    }
+
+    await step("청해(연습): 바로 재생, 천천히, 번호만 보이는 선택지, 답하면 해설 아래 대본과 줄 다시 듣기", async () => {
+      await page.evaluate(() => { const s = window.__app.state(); s.level = "n5"; localStorage.setItem("jlptpwa:v1", JSON.stringify(s)); });
+      await page.goto(BASE + "#/practice");
+      await page.reload();
+      await page.click('#pk [data-v="listening"]');
+      assert.match(await page.textContent("#lis-note"), /일본어 음성으로/);
+      await page.click('#pc [data-v="5"]');
+      await page.click("#pstart");
+      await page.waitForSelector("#lplay");
+      await page.waitForFunction(() => window.__spoken.some((u) => u.text.trim()));
+      const first = (await spoken())[0];
+      assert.ok(!/[{}| 　]/.test(first.text), "음성에는 후리가나 표기·띄어쓰기를 넘기지 않는다: " + first.text);
+      assert.ok(/^Microsoft (Haruka|Ichiro)/.test(first.voice), "일본어 음성을 고른다: " + first.voice);
+      // 한 번 다 들은 뒤 천천히로 다시 듣기
+      await page.waitForFunction(() => /다시 듣기/.test(document.getElementById("lplay").textContent), null, { timeout: 15000 });
+      assert.match(await page.textContent("#lstat"), /들은 횟수 1회/);
+      await page.click("#lslow");
+      assert.strictEqual(await page.getAttribute("#lslow", "aria-pressed"), "true");
+      const before = (await spoken()).length;
+      await page.click("#lplay");
+      await page.waitForFunction((n) => window.__spoken.filter((u) => u.text.trim()).length > n, before);
+      const slowRate = (await spoken())[before].rate;
+      assert.ok(slowRate < 0.7 && slowRate > 0.5, "천천히: N5 보통 0.9의 약 0.72배 → " + slowRate);
+      await page.click("#lplay"); // 멈춤
+      assert.match(await page.textContent("#lplay"), /다시 듣기/);
+      await page.click("#lslow");
+      const s0 = await state(page);
+      let sawNums = false, sawPrinted = false;
+      for (let i = 0; i < 8; i++) {
+        if (await page.locator(".result-score").count()) break;
+        await page.waitForSelector(".choice:not([disabled])");
+        const nums = await page.locator("#choices.nums").count();
+        if (nums) {
+          sawNums = true;
+          const texts = await page.locator(".choice").allTextContents();
+          assert.ok(texts.every((t) => /^\d$/.test(t.trim())), "소리로 듣는 선택지는 번호만: " + texts.join(","));
+          assert.ok(await page.locator("#lreveal").count(), "안 들리면 글로 보기");
+          assert.strictEqual(await page.locator("#prompt .lscript").count(), 0, "답하기 전에는 대본을 숨긴다");
+        } else sawPrinted = true;
+        await page.locator(".choice").first().click();
+        await page.waitForSelector("#feedback");
+        assert.ok(await inViewport(page, "#next"), "다음 버튼이 화면 안");
+        const texts = await page.locator(".choice").allTextContents();
+        assert.ok(texts.every((t) => /[぀-ヿ一-鿿]/.test(t)), "답한 뒤 선택지는 일본어 글로");
+        assert.strictEqual(await page.locator(".choice .cko").count(), texts.length, "선택지마다 번역");
+        assert.strictEqual(await page.locator("#prompt .lscript").count(), 0, "소리로 들은 문제는 선택지 위에 대본을 끼우지 않는다");
+        assert.strictEqual(await page.locator("#fb .lscript").count(), 1, "대본은 해설 아래");
+        assert.ok(await page.locator("#fb .lko").count() >= 1, "대본 줄마다 번역");
+        // 해설 아래 대본의 마지막 줄을 누르면 그 줄만, 그 줄 화자의 목소리로 다시 읽는다
+        const n0 = (await spoken()).length;
+        const lastLine = page.locator("#fb button.lline").last();
+        const male = /\bm\b/.test(await lastLine.locator(".spk").getAttribute("class"));
+        await lastLine.click();
+        await page.waitForFunction((n) => window.__spoken.filter((u) => u.text.trim()).length > n, n0);
+        await page.waitForTimeout(150);
+        const after = (await spoken()).slice(n0);
+        assert.strictEqual(after.length, 1, "한 줄만 읽는다");
+        assert.ok(!/[{}| 　]/.test(after[0].text), "음성용 글: " + after[0].text);
+        assert.match(after[0].voice, male ? /Ichiro/ : /Haruka/, "줄의 화자 목소리");
+        await noOverflow(page, "청해 해설");
+        await page.click("#next");
+      }
+      await page.waitForSelector(".result-score");
+      assert.ok(sawNums && sawPrinted, "N5 청해에 번호형(발화·즉시 응답)과 인쇄형(과제·포인트)이 모두 나온다");
+      const s1 = await state(page);
+      assert.ok(s1.stats.n5.listening.a - ((s0.stats.n5 || {}).listening || { a: 0 }).a >= 5, "청해 정답률 기록");
+      assert.ok(!Object.keys(s1.cards).some((k) => k.startsWith("l:")), "청해는 SRS 카드를 만들지 않는다");
+      assert.ok(Object.keys(s1.wrong).filter((k) => k.startsWith("l:n5:")).length >= 1, "틀린 청해는 오답 노트로");
+    });
+
+    await step("청해 오답 노트: 대본·번역이 들어 있고 다시 풀 수 있다", async () => {
+      await page.goto(BASE + "#/wrong");
+      await page.click('.seg button[data-v="listening"]');
+      const rows = page.locator(".wrong-row");
+      assert.ok(await rows.count() >= 1);
+      assert.match(await rows.first().textContent(), /정답: /);
+      await rows.first().locator("summary").click();
+      assert.ok(await rows.first().locator(".lines li").count() >= 1, "해설·대본 펼치기");
+      await noOverflow(page, "청해 오답 노트");
+      await page.click("#wrong-go");
+      await page.waitForSelector("#lplay");
+      await page.click("#quit");
+    });
+
+    await step("청해: 일본어 음성이 없는 기기에서는 대본을 보고 푼다", async () => {
+      await page.evaluate(() => sessionStorage.setItem("ttsStub", "none"));
+      await page.goto(BASE + "#/practice");
+      await page.reload();
+      await page.click('#pk [data-v="listening"]');
+      assert.match(await page.textContent("#lis-note"), /일본어 음성이 없어/);
+      await page.click('#pc [data-v="5"]');
+      await page.click("#pstart");
+      await page.waitForSelector(".q-card");
+      for (let i = 0; i < 5; i++) {
+        await page.waitForSelector(".choice:not([disabled])");
+        assert.strictEqual(await page.locator("#lplay").count(), 0, "재생 버튼 없음");
+        assert.strictEqual(await page.locator("#choices.nums").count(), 0, "선택지는 처음부터 글로");
+        assert.doesNotMatch(await page.textContent(".q-instr"), /듣고|소리로만/, "음성이 없으면 '읽고'로 안내");
+        await page.locator(".choice").first().click();
+        await page.waitForSelector("#feedback");
+        assert.strictEqual(await page.locator("#fb .lscript").count(), 0, "대본은 위에 이미 있으므로 해설 아래에 다시 두지 않는다");
+        await page.click("#next");
+        if (await page.locator(".result-score").count()) break;
+      }
+      assert.deepStrictEqual(await spoken(), [], "음성이 없으면 아무것도 읽지 않는다");
+      await page.evaluate(() => sessionStorage.removeItem("ttsStub"));
+      await page.goto(BASE + "#/home");
+      await page.reload();
+      await page.waitForSelector(".hero");
+    });
+
+    await step("모의고사 청해: 맨 끝 구간, 처음 볼 때만 재생, 이어 풀기·다시 보기에서도 대본", async () => {
+      await page.goto(BASE + "#/mock");
+      assert.match(await page.textContent("#view"), /청해\s*\d+문제/);
+      await page.click("#mock-start");
+      await page.waitForSelector("#timer");
+      assert.match(await page.textContent("#timer"), /^40:00$|^39:5\d$/, "N5 모의고사 40분(청해 포함)");
+      const total = await page.locator("#qnav button").count();
+      await page.locator("#qnav button").nth(total - 1).click();
+      assert.match(await page.textContent(".exam-head"), /청해/, "청해는 맨 끝");
+      await page.waitForFunction(() => window.__spoken.some((u) => u.text.trim()));
+      await page.locator(".q-card .choice").first().click();
+      await page.click("#mprev");
+      const n0 = (await spoken()).length;
+      await page.click("#mnext");
+      await page.waitForTimeout(300);
+      assert.strictEqual((await spoken()).length, n0, "이미 들은 문제로 돌아와도 다시 울리지 않는다");
+      assert.strictEqual(await page.locator(".q-card .choice.picked").count(), 1);
+      await page.reload();
+      await page.click("#mock-resume");
+      await page.waitForSelector("#timer");
+      assert.match(await page.textContent(".exam-head"), /청해/, "보던 청해 문제로 돌아온다");
+      assert.strictEqual(await page.locator(".q-card .choice.picked").count(), 1, "청해 답안 복원");
+      await page.click("#msubmit");
+      await page.waitForSelector(".result-score");
+      assert.ok((await page.locator(".sec-row").allTextContents()).some((t) => /청해/.test(t)), "결과에 청해 구간");
+      await page.locator("#rnav button").nth(total - 1).click();
+      assert.strictEqual(await page.locator("#rview .feedback + .lscript").count(), 1, "다시 보기: 해설 아래 대본");
+      assert.ok(await page.locator("#rview button.lline").count() >= 1, "다시 보기에서도 줄 다시 듣기");
+      await noOverflow(page, "모의고사 청해 다시 보기");
+    });
+
+    await step("설정: 청해 음성 안내와 들어 보기(남녀 목소리)", async () => {
+      await page.goto(BASE + "#/settings");
+      assert.match(await page.textContent("#voice-desc"), /여자 Haruka.*남자 Ichiro/);
+      const n0 = (await spoken()).length;
+      await page.click("#voice-test");
+      await page.waitForFunction((n) => window.__spoken.filter((u) => u.text.trim()).length >= n + 2, n0);
+      const two = (await spoken()).slice(n0, n0 + 2).map((u) => u.voice);
+      assert.deepStrictEqual(two.map((v) => v.split(" ")[1]), ["Haruka", "Ichiro"]);
+    });
+
     await step("급수 바꾸기와 다크 모드", async () => {
       await page.goto(BASE + "#/home");
       await page.click("#level-chip");
@@ -405,6 +598,19 @@ async function answerOne(page, pickCorrect) {
         await page.waitForSelector("#pstart");
       }
       assert.ok(jumped, "N1 긴 지문에 이동 버튼");
+      // 청해 풀이: 번호 선택지·플레이어·해설 아래 대본
+      await page.evaluate(() => { const s = window.__app.state(); s.level = "n5"; localStorage.setItem("jlptpwa:v1", JSON.stringify(s)); });
+      await page.reload();
+      await startListening(5);
+      for (let i = 0; i < 5; i++) {
+        await page.waitForSelector(".choice:not([disabled])");
+        await noOverflow(page, "청해 풀이 320px");
+        await page.locator(".choice").first().click();
+        await page.waitForSelector("#feedback");
+        await noOverflow(page, "청해 해설 320px");
+        await page.click("#next");
+        if (await page.locator(".result-score").count()) break;
+      }
       await page.setViewportSize(PHONE);
     });
 
