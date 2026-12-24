@@ -114,6 +114,71 @@
       .filter(function (v) { return !/っ[぀-ゟ]?$/.test(pre + v.slice(pre.length, v.length - suf.length)) || !suf; });
   }
 
+  // ---------- 해설 나누기 ----------
+  // 해설은 '정답 이유 → 오답마다 안 되는 이유'로 쓰여 있다. 틀린 사람에게는 '내가 고른 것이 왜 안 되는지'가 가장 급하므로
+  // 문장 단위로 나눠 그 문장을 앞으로 꺼낸다. 어느 문장인지 확실하지 않으면 꺼내지 않고(mine: "") 전체를 보여 준다.
+  function sentencesOf(t) {
+    var out = [], b = "", depth = 0;
+    for (var i = 0; i < t.length; i++) {
+      var ch = t[i];
+      b += ch;
+      if ("「(（".indexOf(ch) >= 0) depth++;
+      else if ("」)）".indexOf(ch) >= 0) depth = Math.max(0, depth - 1);
+      else if (ch === "." && !depth && (i === t.length - 1 || t[i + 1] === " ")) { out.push(b.trim()); b = ""; }
+    }
+    if (b.trim()) out.push(b.trim());
+    return out;
+  }
+  function choiceStem(c) {
+    var m = c.match(/^[぀-ヿ]*[一-鿿々]+/);
+    return m ? m[0] : c.length >= 4 ? c.slice(0, Math.ceil(c.length / 2)) : "";
+  }
+  // 문장 속에서 그 선택지를 가리키는 말. 해설은 사전형으로 쓰므로(閉めて → 閉める) 어간이 같으면 같은 말로 본다.
+  function mentionOf(sentence, choice, others) {
+    var c = plain(choice).replace(/\s/g, ""), runs = sentence.match(/[぀-ヿ一-鿿々]+/g) || [];
+    if (runs.indexOf(c) >= 0) return c;
+    var stem = choiceStem(c);
+    if (!stem || others.some(function (o) { return plain(o).replace(/\s/g, "").indexOf(stem) === 0; })) return "";
+    return runs.filter(function (r) { return r.indexOf(stem) === 0; })[0] || "";
+  }
+  function splitExplanation(ex, choices, answer, picked) {
+    var all = sentencesOf(ex), wrong = picked >= 0 && picked !== answer, hit = "";
+    function find(s, i) { return mentionOf(s, choices[i], choices.filter(function (_, k) { return k !== i; })); }
+    var mine = [], why = [], rest = [];
+    all.forEach(function (s, n) {
+      var m = n && wrong ? find(s, picked) : "";
+      if (m) { mine.push(s); hit = hit || m; }
+      else if (n && choices.some(function (_, i) { return i !== answer && find(s, i); })) rest.push(s);
+      else why.push(s);
+    });
+    if (wrong && !mine.length) return { why: ex, mine: "", hit: "", rest: "" };
+    return { why: why.join(" "), mine: mine.join(" "), hit: hit, rest: rest.join(" ") };
+  }
+  // 읽기를 틀렸을 때 두 읽기가 어디서 갈리는지. 한 군데만 다를 때만 말한다.
+  function readingDiff(right, mine) {
+    var i = 0, j = 0;
+    while (i < right.length && i < mine.length && right[i] === mine[i]) i++;
+    while (j < right.length - i && j < mine.length - i && right[right.length - 1 - j] === mine[mine.length - 1 - j]) j++;
+    var a = right.slice(i, right.length - j), b = mine.slice(i, mine.length - j);
+    if (a.length > 1 || b.length > 1 || a === b) return null;
+    var one = a || b, why;
+    if (a && b) {
+      var base = function (x) { return x.normalize("NFD").replace(/[\u3099\u309a]/g, ""); };
+      var small = function (x) { return "ゃゅょっ".indexOf(x) >= 0; };
+      why = base(a) === base(b) ? "탁점(゛゜)이 달라요" : small(a) || small(b) ? "작은 글자가 달라요" : "한 글자가 달라요";
+    } else {
+      var kind = one === "っ" ? "작은 っ(막히는 소리)" : one === "う" || one === "ー" ? "길게 끄는 소리 " + one : one;
+      why = a ? kind + " 하나가 빠졌어요" : kind + " 하나가 더 들어갔어요";
+    }
+    return { pre: right.slice(0, i), a: a, b: b, post: right.slice(right.length - j), why: why };
+  }
+  // 같은 한자를 쓰는 그 급수의 다른 단어. 하나를 배울 때 엮어 두면 덜 잊는다.
+  function kanjiMates(vocab, word, max) {
+    var ks = word.match(/[一-鿿]/g) || [];
+    return vocab.filter(function (v) { return v[0] !== word && ks.some(function (k) { return v[0].indexOf(k) >= 0; }); })
+      .sort(function (x, y) { return x[0].length - y[0].length; }).slice(0, max);
+  }
+
   // ---------- 간격 반복 (SM-2 변형, 날짜 단위) ----------
   // card: { i: 간격(일), e: ease, n: 연속 정답, l: 잊은 횟수, d: 다음 복습일, s: 처음 본 날,
   //         p: 잊기 직전 간격(재학습 때 일부 되살림), r: 채점된 횟수, t: 마지막 채점일 }
@@ -505,6 +570,7 @@
     rngFrom: rngFrom, shuffle: shuffle,
     escapeHtml: escapeHtml, rubyHtml: rubyHtml, plain: plain, kanaOf: kanaOf,
     hasKanji: hasKanji, isKana: isKana, readingVariants: readingVariants, wordReadingVariants: wordReadingVariants,
+    splitExplanation: splitExplanation, readingDiff: readingDiff, kanjiMates: kanjiMates,
     gradeCard: gradeCard, qualityFromTime: qualityFromTime, isDue: isDue, isLeech: isLeech, cardStage: cardStage, LEECH: LEECH, REVIEW_CAP: REVIEW_CAP,
     pickVocabMode: pickVocabMode, forecast: forecast, leeches: leeches,
     vocabId: vocabId, grammarId: grammarId, readingQId: readingQId, ctxId: ctxId, isLevelCard: isLevelCard, buildCtxQuestion: buildCtxQuestion,

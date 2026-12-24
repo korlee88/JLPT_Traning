@@ -288,6 +288,47 @@ t("모의고사: 청해는 유형 배분대로, 시험 순서로, 맨 끝에", (
   assert.ok(ls.every((q) => q.mode === "task" || q.mode === "resp"));
 });
 
+t("해설 나누기: 내가 고른 답의 이유를 꺼내고, 잃어버리는 문장이 없다", () => {
+  const ex = "약한 대응이므로 手ぬるい다. 手堅い는 안정적임, 物々しい는 삼엄함이다.";
+  const x = C.splitExplanation(ex, ["手ぬるい", "手堅い", "物々しい"], 0, 2);
+  assert.deepStrictEqual([x.why, x.hit, x.rest], ["약한 대응이므로 手ぬるい다.", "物々しい", ""]);
+  assert.strictEqual(C.splitExplanation("버티므로 持つ다. もがく는 버둥거리다.", ["持った", "もがいた"], 0, 1).hit, "もがく", "활용형은 어간으로 찾는다");
+  assert.strictEqual(C.splitExplanation("で가 맞다. からでは 안 된다.", ["で", "から"], 0, 1).mine, "", "다른 말의 일부는 근거로 삼지 않는다");
+  const cover = {};
+  for (const [l, d] of levels) for (const k of ["grammar", "ctx"]) for (const g of d[k]) {
+    const len = (s) => s.replace(/\s/g, "").length;
+    g.c.forEach((_, i) => {
+      const r = C.splitExplanation(g.ex, g.c, g.a, i);
+      assert.ok(r.why, `${l} ${g.id}: 정답 이유가 비었다`);
+      assert.strictEqual(len(r.why + r.mine + r.rest), len(g.ex), `${l} ${g.id}: 문장이 사라졌다`);
+      if (i !== g.a) { cover[k] = cover[k] || [0, 0]; cover[k][1]++; if (r.mine) cover[k][0]++; }
+    });
+  }
+  for (const k in cover) assert.ok(cover[k][0] / cover[k][1] >= 0.85, `${k}: 고른 답을 짚어 주는 비율 ${cover[k]}`);
+});
+
+t("해설의 한국어 조사 자리에 일본어 は가 섞이지 않는다 (くせには 비난 → くせに는)", () => {
+  for (const [l, d] of levels) for (const g of d.grammar.concat(d.ctx)) {
+    const m = g.ex.replace(/「[^」]*」/g, "").match(/[぀-ヿ一-鿿]+は(?= +[가-힣])/);
+    assert.ok(!m, `${l} ${g.id}: ${m && m[0]}`);
+  }
+});
+
+t("읽기 대비: 한 군데만 다르면 어디가 왜 다른지 말한다", () => {
+  const w = (a, b) => (C.readingDiff(a, b) || {}).why;
+  assert.match(w("べんきょう", "べんきょ"), /길게 끄는 소리 う 하나가 빠졌/);
+  assert.match(w("がっこう", "がこう"), /작은 っ.*빠졌/);
+  assert.match(w("みぎ", "みき"), /탁점/);
+  assert.match(w("でんしゃ", "でんちゃ"), /한 글자/);
+  assert.strictEqual(w("たべもの", "のみもの"), undefined);
+});
+
+t("같은 한자: 자기 자신은 빼고 짧은 단어부터", () => {
+  const v = [["会社", "かいしゃ", ""], ["会社員", "かいしゃいん", ""], ["会う", "あう", ""], ["本", "ほん", ""]];
+  assert.deepStrictEqual(C.kanjiMates(v, "会社", 2).map((x) => x[0]), ["会う", "会社員"]);
+  assert.deepStrictEqual(C.kanjiMates(v, "すし", 2), []);
+});
+
 t("배포: 설정 화면 버전과 서비스워커 VERSION이 같다", () => {
   const fs = require("fs"), path = require("path");
   const app = fs.readFileSync(path.join(__dirname, "../pwa/app.js"), "utf8");
