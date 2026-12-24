@@ -39,7 +39,7 @@ npm test
 
 루트 앱과 별개인 N5~N1 학습 PWA입니다. 문항은 모두 새로 작성했고, 기록은 `localStorage`의 `jlptpwa:v1` 키에 따로 저장합니다(루트 앱 기록과 섞이지 않음).
 
-PowerShell에서 `C:\Users\ASUS\Desktop\JLPT\JLPT_Traning`으로 이동한 뒤 `python -m http.server 8000`을 실행하고, 브라우저에서 http://localhost:8000/pwa/ 를 엽니다.
+PowerShell에서 `C:\Users\ASUS\Desktop\AI\App\05.Persnal\260912_JLPT\JLPT_Traning`으로 이동한 뒤 `python -m http.server 8000`을 실행하고, 브라우저에서 http://localhost:8000/pwa/ 를 엽니다.
 
 테스트: `npm run test:pwa` (문항 검사 → 로직 단위 테스트 → Edge/Chrome으로 390px·320px·오프라인 화면 흐름).
 판매 준비 상태는 [docs/SALES_CHECKLIST.md](./docs/SALES_CHECKLIST.md), GPT 검토 지시는 [docs/GPT_REVIEW.md](./docs/GPT_REVIEW.md)에 있습니다.
