@@ -5,7 +5,7 @@
   var syncAccount = window.StudySync;
   var KEY = "jlptpwa:v1";
   var RECOVERY_KEY = syncAccount.scope("jlptpwa:before-import");
-  var APP_VERSION = "1.3.3"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
+  var APP_VERSION = "1.3.4"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
   var LEVEL_INFO = {
     n5: "기초 · 히라가나·기본 단어와 문형",
     n4: "초급 · 일상 회화와 기본 문법",
