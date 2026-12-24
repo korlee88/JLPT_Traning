@@ -3,6 +3,7 @@
   "use strict";
   var C = window.Core;
   var KEY = "jlptpwa:v1";
+  var APP_VERSION = "1.2.4"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
   var LEVEL_INFO = {
     n5: "기초 · 히라가나·기본 단어와 문형",
     n4: "초급 · 일상 회화와 기본 문법",
@@ -19,15 +20,18 @@
   function freshState() {
     return {
       v: 1, level: "n5", onboarded: false,
-      settings: { newPerDay: 15, goal: 30, furigana: true, tts: false, theme: "system" },
-      cards: {}, wrong: {}, daily: {}, stats: {}, mocks: []
+      settings: { newPerDay: 15, goal: 30, furigana: true, tts: false, theme: "system", hideInstall: false },
+      cards: {}, wrong: {}, daily: {}, stats: {}, mocks: [],
+      lastBackup: undefined, backupNag: undefined
     };
   }
   // 저장값·백업은 사용자가 고칠 수 있는 파일이라 믿지 않는다: 모양과 타입을 맞추고, 숫자는 숫자로 바꾼다.
   // 화면은 이 값들을 HTML에 넣으므로 여기서 문자열이 숫자 칸에 들어오는 것을 막는 것이 첫 방어선이다.
   function isObj(x) { return !!x && typeof x === "object" && !Array.isArray(x); }
   function num(x, lo, hi, def) { x = +x; return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : def; }
-  var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  var DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+  // 배열 ["2026-12-20"]도 정규식 검사에서는 문자열로 바뀌어 통과한다 — 타입까지 본다 (GPT 리뷰 #2)
+  function isDay(x) { return typeof x === "string" && DAY_RE.test(x); }
   function sanitize(raw) {
     if (!isObj(raw) || raw.v !== 1) return null;
     var base = freshState(), out = freshState();
@@ -39,25 +43,33 @@
       goal: num(st.goal, 1, 1000, base.settings.goal),
       furigana: st.furigana === undefined ? true : !!st.furigana,
       tts: !!st.tts,
-      theme: ["system", "light", "dark"].indexOf(st.theme) >= 0 ? st.theme : "system"
+      theme: ["system", "light", "dark"].indexOf(st.theme) >= 0 ? st.theme : "system",
+      hideInstall: !!st.hideInstall
     };
+    // 마지막으로 백업을 내보낸 날, 백업 안내를 '나중에'로 미룬 날
+    out.lastBackup = isDay(raw.lastBackup) ? raw.lastBackup : undefined;
+    out.backupNag = isDay(raw.backupNag) ? raw.backupNag : undefined;
     if (isObj(raw.cards)) Object.keys(raw.cards).forEach(function (id) {
       var c = raw.cards[id];
-      if (!isObj(c) || !DAY_RE.test(c.d)) return;
+      if (!isObj(c) || !isDay(c.d)) return;
       out.cards[id] = { i: num(c.i, 0, 400, 0), e: num(c.e, 1.3, 3, 2.5), n: num(c.n, 0, 1e6, 0), l: num(c.l, 0, 1e6, 0),
-        d: c.d, s: DAY_RE.test(c.s) ? c.s : c.d, p: num(c.p, 0, 400, 0), r: num(c.r, 0, 1e6, 0), t: DAY_RE.test(c.t) ? c.t : undefined };
+        d: c.d, s: isDay(c.s) ? c.s : c.d, p: num(c.p, 0, 400, 0), r: num(c.r, 0, 1e6, 0), t: isDay(c.t) ? c.t : undefined };
     });
     if (isObj(raw.wrong)) Object.keys(raw.wrong).forEach(function (id) {
       var w = raw.wrong[id];
       if (!isObj(w) || C.LEVELS.indexOf(w.lv) < 0 || !KIND_LABEL[w.k]) return;
-      out.wrong[id] = { n: num(w.n, 1, 1e6, 1), lv: w.lv, k: w.k, d: DAY_RE.test(w.d) ? w.d : undefined };
+      out.wrong[id] = { n: num(w.n, 1, 1e6, 1), lv: w.lv, k: w.k, d: isDay(w.d) ? w.d : undefined };
     });
     if (isObj(raw.daily)) Object.keys(raw.daily).forEach(function (k) {
       var d = raw.daily[k];
-      if (!DAY_RE.test(k) || !isObj(d)) return;
-      var nw = {};
-      if (isObj(d.nw)) C.LEVELS.forEach(function (l) { if (d.nw[l] !== undefined) nw[l] = num(d.nw[l], 0, 1e6, 0); });
-      out.daily[k] = { a: num(d.a, 0, 1e6, 0), c: num(d.c, 0, 1e6, 0), nw: nw };
+      if (!isDay(k) || !isObj(d)) return;
+      // nw: 급수별 오늘 새로 배운 수, rv: 급수별 오늘 한 복습 수(하루 복습 상한 계산용)
+      var nw = {}, rv = {};
+      C.LEVELS.forEach(function (l) {
+        if (isObj(d.nw) && d.nw[l] !== undefined) nw[l] = num(d.nw[l], 0, 1e6, 0);
+        if (isObj(d.rv) && d.rv[l] !== undefined) rv[l] = num(d.rv[l], 0, 1e6, 0);
+      });
+      out.daily[k] = { a: num(d.a, 0, 1e6, 0), c: num(d.c, 0, 1e6, 0), nw: nw, rv: rv };
     });
     if (isObj(raw.stats)) C.LEVELS.forEach(function (l) {
       if (!isObj(raw.stats[l])) return;
@@ -67,7 +79,7 @@
         if (isObj(x)) out.stats[l][k] = { a: num(x.a, 0, 1e7, 0), c: num(x.c, 0, 1e7, 0) };
       });
     });
-    if (Array.isArray(raw.mocks)) out.mocks = raw.mocks.filter(function (m) { return isObj(m) && C.LEVELS.indexOf(m.level) >= 0 && DAY_RE.test(m.day); })
+    if (Array.isArray(raw.mocks)) out.mocks = raw.mocks.filter(function (m) { return isObj(m) && C.LEVELS.indexOf(m.level) >= 0 && isDay(m.day); })
       .slice(-100).map(function (m) {
         return { level: m.level, day: m.day, total: num(m.total, 0, 1000, 0), correct: num(m.correct, 0, 1000, 0), pct: num(m.pct, 0, 100, 0), secs: num(m.secs, 0, 1e6, 0) };
       });
@@ -86,6 +98,58 @@
     try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
     catch (e) { toast("저장 공간이 부족하거나 막혀 있어 기록을 저장하지 못했습니다. 설정에서 백업을 내보내 두세요."); return false; }
   }
+  // 브라우저가 저장 공간이 부족할 때 이 사이트 기록부터 지우지 않도록 요청한다.
+  // 공부를 한 번 마친 뒤에 부른다 — 첫 화면에서 묻는 브라우저(Firefox)도 있어서, 지킬 기록이 생긴 다음이 맞다.
+  function requestPersist() {
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(function (p) { if (!p) return navigator.storage.persist(); }).catch(function () {});
+    } catch (e) { /* 지원하지 않는 브라우저 */ }
+  }
+  // ---------- 설치 안내 ----------
+  // iPhone Safari는 브라우저로만 쓰면 한동안 열지 않은 사이트의 저장 기록을 지운다. 홈 화면에 추가한 앱은 그 정리 대상이 아니다.
+  // 안드로이드 크롬은 설치 이벤트를 주므로 버튼 하나로 설치할 수 있다.
+  var installEvt = null;
+  window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installEvt = e; fillHintSlot(); });
+  window.addEventListener("appinstalled", function () { installEvt = null; fillHintSlot(); });
+  function isStandalone() { return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true; }
+  function isIOS() { return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); }
+  function installHintHtml() {
+    if (S.settings.hideInstall || isStandalone()) return "";
+    var body;
+    if (installEvt) body = "앱으로 설치하면 홈 화면에서 바로 열리고, 인터넷 없이도 공부할 수 있어요.";
+    else if (isIOS()) body = "Safari로만 쓰면 한동안 열지 않았을 때 학습 기록이 지워질 수 있어요. 아래쪽 <b>공유 버튼 → '홈 화면에 추가'</b>로 앱처럼 쓰면 그런 정리 대상에서 빠집니다.";
+    else return "";
+    return '<div class="card hint-card"><b>📲 홈 화면에 추가해 두세요</b><p class="small" style="margin:6px 0 10px">' + body + "</p>" +
+      '<div class="row" style="gap:8px">' + (installEvt ? '<button class="btn small" id="hint-install">설치하기</button>' : "") +
+      '<button class="btn small ghost" id="hint-close">닫기</button></div></div>';
+  }
+  // 기기를 바꾸거나 브라우저 데이터를 지우면 기록이 사라진다. 지킬 기록이 쌓였는데 한 달 넘게 백업이 없으면 한 번 알려 준다.
+  function backupNagHtml() {
+    var n = Object.keys(S.cards).length, t = today();
+    if (n < 100) return "";
+    if (S.lastBackup && C.daysBetween(S.lastBackup, t) < 30) return "";
+    if (S.backupNag && C.daysBetween(S.backupNag, t) < 14) return "";
+    return '<div class="card hint-card"><b>💾 학습 카드 ' + n + "개 — 백업해 두세요</b>" +
+      '<p class="small" style="margin:6px 0 10px">기록은 이 기기에만 있어서, 기기를 바꾸거나 브라우저 데이터를 지우면 사라집니다. ' +
+      (S.lastBackup ? "마지막 백업은 " + C.daysBetween(S.lastBackup, t) + "일 전입니다." : "아직 백업한 적이 없어요.") + "</p>" +
+      '<div class="row" style="gap:8px"><button class="btn small" id="nag-backup">지금 백업</button><button class="btn small ghost" id="nag-later">나중에</button></div></div>';
+  }
+  function fillHintSlot() {
+    var slot = document.getElementById("hint-slot");
+    if (!slot) return;
+    slot.innerHTML = installHintHtml() || backupNagHtml();
+    var bi = document.getElementById("hint-install");
+    if (bi) bi.addEventListener("click", function () {
+      var ev = installEvt; installEvt = null;
+      if (ev) { ev.prompt(); (ev.userChoice || Promise.resolve()).then(fillHintSlot, fillHintSlot); }
+    });
+    var bc = document.getElementById("hint-close");
+    if (bc) bc.addEventListener("click", function () { S.settings.hideInstall = true; save(); fillHintSlot(); });
+    var nb = document.getElementById("nag-backup");
+    if (nb) nb.addEventListener("click", function () { exportData(); fillHintSlot(); });
+    var nl = document.getElementById("nag-later");
+    if (nl) nl.addEventListener("click", function () { S.backupNag = today(); save(); fillHintSlot(); });
+  }
   // 다른 탭에서 저장하면 그 상태를 받아온다. 그대로 두면 이 탭이 다음에 저장할 때 다른 탭의 기록을 통째로 덮어쓴다.
   window.addEventListener("storage", function (e) {
     if (e.key !== KEY) return;
@@ -95,7 +159,9 @@
   function today() { return C.dayKey(); }
   function dayRec(d) {
     d = d || today();
-    return S.daily[d] || (S.daily[d] = { a: 0, c: 0, nw: {} });
+    var r = S.daily[d] || (S.daily[d] = { a: 0, c: 0, nw: {}, rv: {} });
+    if (!r.rv) r.rv = {};
+    return r;
   }
 
   // ---------- 데이터 ----------
@@ -129,7 +195,8 @@
       var u = new SpeechSynthesisUtterance(text);
       u.lang = "ja-JP";
       u.rate = 0.95;
-      var v = speechSynthesis.getVoices().filter(function (x) { return /^ja/i.test(x.lang); })[0];
+      var ja = speechSynthesis.getVoices().filter(function (x) { return /^ja/i.test(x.lang); });
+      var v = ja.filter(function (x) { return x.localService; })[0] || ja[0];
       if (v) u.voice = v;
       speechSynthesis.speak(u);
     } catch (e) { /* 음성 합성이 없는 기기 */ }
@@ -158,6 +225,7 @@
     }
     if (!opts.noSrs && (q.kind === "vocab" || isFill(q))) {
       var isNew = !S.cards[q.id];
+      if (!isNew && C.isDue(S.cards[q.id], day)) d.rv[q.level] = (d.rv[q.level] || 0) + 1;
       S.cards[q.id] = C.gradeCard(S.cards[q.id], correct, day, { id: q.id, quality: C.qualityFromTime(q.kind, opts.ms) });
       if (isNew) d.nw[q.level] = (d.nw[q.level] || 0) + 1;
     }
@@ -191,6 +259,7 @@
     leaveGuard = null;
     navSeq++;
     renderedDay = today();
+    scheduleMidnight();
     stopTimers();
     setSession(false);
     var fn = routes[r.name] || routes.home;
@@ -202,7 +271,11 @@
     window.scrollTo(0, 0);
     fn(r.params);
   }
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", function () {
+    if (location.hash && location.hash.indexOf("#/") !== 0) { history.replaceState(null, "", lastHash || "#/home"); return; }
+    render();
+  });
+  document.querySelector(".skip").addEventListener("click", function (e) { e.preventDefault(); $view.focus(); });
   var navSeq = 0, renderedDay = today();
   // 지금 화면에서 시작한 비동기 작업의 결과만 반영한다 (느린 로딩이 새 화면을 덮어쓰지 않게)
   function stillHere(fn) {
@@ -213,8 +286,20 @@
   function refreshIfNewDay() {
     if (document.visibilityState === "visible" && renderedDay !== today() && !document.body.classList.contains("in-session")) render();
   }
+  var midnightTimer = null;
+  function scheduleMidnight() {
+    clearTimeout(midnightTimer);
+    var now = new Date(), next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
+    midnightTimer = setTimeout(function () { refreshIfNewDay(); scheduleMidnight(); }, next - now);
+  }
   document.addEventListener("visibilitychange", refreshIfNewDay);
   window.addEventListener("focus", refreshIfNewDay);
+  document.addEventListener("click", function (e) {
+    var j = e.target.closest && e.target.closest("[data-jump]");
+    if (!j) return;
+    var t = document.getElementById("q-ask");
+    if (t) t.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
   // 세션·결과 화면은 주소가 그대로라(#/home 위에서 학습) 같은 주소 링크는 hashchange가 안 난다 — 직접 다시 그린다
   document.addEventListener("click", function (e) {
     var a = e.target.closest && e.target.closest('a[href^="#/"]');
@@ -293,7 +378,9 @@
       var d = dayRec();
       var newDone = d.nw[level] || 0;
       var newLeft = Math.max(0, S.settings.newPerDay - newDone);
-      var q = C.dailyQueue(level, data, S.cards, today(), newLeft);
+      // 하루 복습 상한은 '세션마다'가 아니라 '하루'다: 오늘 이미 한 복습을 빼고 남은 몫만 낸다 (GPT 리뷰 #6)
+      var revLeft = Math.max(0, C.REVIEW_CAP - (d.rv[level] || 0));
+      var q = C.dailyQueue(level, data, S.cards, today(), newLeft, undefined, revLeft);
       var prog = C.levelProgress(level, data, S.cards);
       var streak = C.streak(S.daily, today());
       var goalPct = Math.min(100, pct(d.a, S.settings.goal));
@@ -303,7 +390,11 @@
       var todo = q.due.length + q.fresh.length;
       var leechN = C.leeches(level, S.cards).length;
       var fc = C.forecast(level, S.cards, today(), 7);
+      var saved = loadSavedMock();
       $view.innerHTML =
+        (saved ? '<a class="card resume-card row between" href="#/mock" id="home-resume"><div><b>풀던 모의고사 이어서 풀기</b><div class="small muted">' +
+          C.LEVEL_LABEL[saved.level] + " · " + answeredCount(saved) + " / " + saved.questions.length + "문제 답함 · 남은 시간 " + fmtClock(Math.round(saved.remaining)) +
+          '</div></div><span class="chev" aria-hidden="true">›</span></a>' : "") +
         '<section class="hero" aria-label="오늘의 학습">' +
           "<h2>오늘의 학습 · " + C.LEVEL_LABEL[level] + "</h2>" +
           "<p>" + (todo ? "기억이 흐려지기 전에 복습하고, 새 항목을 익혀요." : "오늘 할 일을 모두 끝냈어요. 대단해요!") + "</p>" +
@@ -313,6 +404,7 @@
           (todo ? '<button class="btn" id="start-daily">학습 시작 →</button>'
                 : '<div class="done">✓ 완료 · 연습 탭에서 더 풀 수 있어요</div>') +
         "</section>" +
+        '<div id="hint-slot"></div>' +
         '<div class="grid-3" style="margin-top:12px">' +
           '<div class="stat-tile"><b>' + streak + '일</b><span>연속 학습</span></div>' +
           '<div class="stat-tile"><b>' + pct(mastered, totalItems) + '%</b><span>' + C.LEVEL_LABEL[level] + " 숙달</span></div>" +
@@ -321,7 +413,9 @@
         '<div class="card" style="margin-top:12px"><div class="row between"><div><b>오늘 목표</b><div class="small muted">' +
           d.a + " / " + S.settings.goal + "문제</div></div>" +
           '<div class="ring" style="--p:' + goalPct + '" data-label="' + goalPct + '%" role="img" aria-label="오늘 목표 ' + goalPct + '퍼센트 달성"></div></div></div>' +
-        (q.dueCount > q.due.length ? '<p class="small muted" style="margin:8px 4px 0">밀린 복습 ' + q.dueCount + "개 중 급한 " + q.due.length + "개만 오늘 냅니다. 나머지는 내일로 넘어갑니다.</p>" : "") +
+        (q.dueCount > q.due.length ? '<p class="small muted" style="margin:8px 4px 0">' + (q.due.length
+          ? "밀린 복습 " + q.dueCount + "개 중 급한 " + q.due.length + "개만 오늘 냅니다(하루 " + C.REVIEW_CAP + "개까지). 나머지는 내일로 넘어갑니다."
+          : "오늘 복습 상한 " + C.REVIEW_CAP + "개를 채웠어요. 남은 " + q.dueCount + "개는 내일 이어서 냅니다. 더 하고 싶으면 연습 탭을 쓰세요.") + "</p>" : "") +
         (leechN ? '<div class="card leech-card" style="margin-top:12px"><div class="row between"><div><b>약점 카드 ' + leechN + "개</b>" +
           '<div class="small muted">' + C.LEECH + "번 이상 잊은 항목 · 쉬운 형식으로 다시 굳혀요</div></div>" +
           '<button class="btn small" id="start-leech">집중 복습</button></div></div>' : "") +
@@ -334,10 +428,12 @@
         "</div>" +
         '<p class="section-title">바로 가기</p><div class="menu-list">' +
           menuItem("#/practice", "語", "", "단어·문법·독해 연습", "원하는 유형만 골라 풀기") +
+          menuItem("#/list", "本", "", "단어장 · 문법 목록", "찾아보고 발음 듣기, 고른 것만 풀기") +
           menuItem("#/mock", "試", "accent", "모의고사 · " + C.MOCK[level].minutes + "분", "실전처럼 시간 재고 풀기") +
           menuItem("#/wrong", "✗", "ok", "오답 노트", "틀린 문제만 다시 보기") +
         "</div>" +
         '<p class="disclaimer">니혼고 스텝은 JLPT 공식 앱이 아니며, 모든 문항은 이 앱을 위해 새로 작성한 연습 문제입니다.</p>';
+      fillHintSlot();
       var btn = document.getElementById("start-daily");
       if (btn) btn.addEventListener("click", function () {
         if (renderedDay !== today()) return render(); // 자정이 지났으면 오늘 큐로 다시
@@ -416,6 +512,7 @@
           [5, 10, 20, 30].map(function (n) { return seg(String(n), n + (p.kind === "reading" ? "지문" : "문제"), String(p.count)); }).join("") + "</div>" +
         '<label class="row small" style="margin-top:8px"><input type="checkbox" id="pfocus"> 아직 안 본 항목·약한 항목 위주로</label>' +
         '<button class="btn block" id="pstart" style="margin-top:8px">시작</button>' +
+        '<a class="small" href="#/list" style="display:block;text-align:center;margin-top:4px">단어장에서 찾아보고 골라 풀기 →</a>' +
       "</div>" +
       '<p class="section-title">유형별 정답률 (' + C.LEVEL_LABEL[level] + ")</p>" + accuracyCard(level);
     var desc = { mix: "읽기·뜻·표기를 골고루 냅니다.", reading: "한자 단어를 보고 읽는 법을 고릅니다. 오답은 장음·촉음·탁점이 다른 형태라 꼼꼼히 봐야 합니다.",
@@ -508,8 +605,10 @@
       return '<p class="q-sentence" lang="ja">' + ruby(parts[0]) + fill + ruby(parts[1] || "") + "</p>";
     }
     var r = q.passage;
-    return '<div class="passage" lang="ja"><div class="passage-title">' + ruby(r.title) + "</div>" + ruby(r.text) + "</div>" +
-      '<p class="q-sentence" lang="ja" style="font-size:18px;line-height:1.9">' + ruby(q.prompt) + "</p>";
+    // 긴 지문은 보기가 첫 화면 아래로 내려간다 — 다시 읽으러 오르내릴 때를 위해 질문으로 가는 길을 둔다
+    var jump = C.plain(r.text).length > 260 && !answered ? '<button type="button" class="link-btn jump-q" data-jump="q">질문·보기로 ↓</button>' : "";
+    return jump + '<div class="passage" lang="ja"><div class="passage-title">' + ruby(r.title) + "</div>" + ruby(r.text) + "</div>" +
+      '<p class="q-sentence" id="q-ask" lang="ja" style="font-size:18px;line-height:1.9">' + ruby(q.prompt) + "</p>";
   }
   function revealLine(q) {
     var r = q.reveal;
@@ -664,6 +763,7 @@
     function finish() {
       leaveGuard = null;
       setSession(false);
+      requestPersist();
       var correct = results.filter(function (r) { return r.correct; }).length;
       var secs = Math.round((Date.now() - startedAt) / 1000);
       var wrongs = results.filter(function (r) { return !r.correct; });
@@ -721,8 +821,94 @@
       '<div class="a">' + ans + "</div>" + mine + ex + "</div>";
   }
 
+  // ---------- 단어장 ----------
+  // 문제로만 만나면 미리 훑어볼 곳이 없다. 급수의 단어·문법을 찾아보고(누르면 발음), 걸러 낸 것만 바로 풀게 한다.
+  var listPrefs = { kind: "vocab", q: "", st: "all" };
+  var LIST_PAGE = 60, LIST_DRILL = 20;
+  var STAGE_LABEL = { "new": "안 봄", learning: "학습 중", mastered: "숙달" };
+  routes.list = function () {
+    var level = S.level, p = listPrefs;
+    $view.innerHTML = '<div class="empty">불러오는 중…</div>';
+    loadLevel(level).then(stillHere(function (data) {
+      $view.innerHTML = '<h1 class="page-title">단어장 · ' + C.LEVEL_LABEL[level] + "</h1>" +
+        '<div class="card stack">' +
+          '<div class="seg" id="lk">' + seg("vocab", "단어 " + data.vocab.length, p.kind) + seg("grammar", "문법 " + data.grammar.length, p.kind) + "</div>" +
+          '<input type="search" class="search" id="lq" placeholder="일본어 · 읽기 · 뜻으로 찾기" aria-label="단어장 검색" autocomplete="off" value="' + h(p.q) + '">' +
+          '<div class="seg" id="ls">' + seg("all", "전체", p.st) + seg("new", "안 봄", p.st) + seg("learning", "학습 중", p.st) + seg("mastered", "숙달", p.st) + seg("wrong", "오답", p.st) + "</div>" +
+        "</div>" +
+        '<div class="row between" style="margin:14px 2px 8px;gap:8px"><span class="small muted" id="lcount" aria-live="polite"></span>' +
+          '<button class="btn small" id="lgo">이 목록 풀기</button></div>' +
+        '<div class="word-list" id="llist"></div>' +
+        '<button class="btn block secondary" id="lmore" style="margin-top:12px" hidden>더 보기</button>';
+      var shown = LIST_PAGE, items = [];
+      function idOf(x) { return p.kind === "vocab" ? C.vocabId(level, x) : C.grammarId(level, x); }
+      function hay(x) {
+        return (p.kind === "vocab" ? x[0] + " " + x[1] + " " + x[2]
+          : C.plain(x.p) + " " + C.kanaOf(x.p) + " " + C.plain(x.q.replace("＿＿", x.c[x.a])) + " " + x.ko).toLowerCase();
+      }
+      function stDot(id) {
+        var st = C.cardStage(S.cards[id]), w = !!S.wrong[id];
+        // 모의고사에서만 틀린 항목은 복습 카드가 없다 — '안 봄 · 오답'은 모순이라 '오답'만 적는다
+        var label = w ? (st === "new" ? "오답" : STAGE_LABEL[st] + " · 오답") : STAGE_LABEL[st];
+        return '<span class="wr-st st-' + st + (w ? " st-wrong" : "") + '" aria-hidden="true"></span><span class="vh">' + label + "</span>";
+      }
+      function vocabRow(v) {
+        var tag = canSpeak ? "button" : "div";
+        return "<" + tag + (canSpeak ? ' type="button"' : "") + ' class="word-row" data-say="' + h(v[1]) + '">' +
+          '<span class="wr-main"><span class="wr-word" lang="ja">' + h(v[0]) + "</span>" + (v[0] !== v[1] ? '<span class="wr-read" lang="ja">' + h(v[1]) + "</span>" : "") + "</span>" +
+          '<span class="wr-mean">' + h(v[2]) + "</span>" + stDot(C.vocabId(level, v)) + "</" + tag + ">";
+      }
+      function grammarRow(g) {
+        var filled = ruby(g.q.replace("＿＿", "<<" + g.c[g.a] + ">>")).replace("&lt;&lt;", "<b>").replace("&gt;&gt;", "</b>");
+        return '<details class="gram-row"><summary><span class="wr-word" lang="ja">' + ruby(g.p) + "</span>" + stDot(C.grammarId(level, g)) + "</summary>" +
+          '<p class="gr-ex" lang="ja">' + filled + '</p><p class="small muted">' + h(g.ko) + '</p><p class="small">' + h(g.ex) + "</p></details>";
+      }
+      function filter() {
+        var q = p.q.trim().toLowerCase(), src = p.kind === "vocab" ? data.vocab : data.grammar;
+        items = src.filter(function (x) {
+          if (q && hay(x).indexOf(q) < 0) return false;
+          if (p.st === "all") return true;
+          var id = idOf(x);
+          return p.st === "wrong" ? !!S.wrong[id] : C.cardStage(S.cards[id]) === p.st;
+        });
+        shown = LIST_PAGE;
+        draw();
+      }
+      function draw() {
+        var list = document.getElementById("llist");
+        list.innerHTML = items.length ? items.slice(0, shown).map(p.kind === "vocab" ? vocabRow : grammarRow).join("")
+          : '<div class="empty"><p>' + (p.q ? "찾는 항목이 없어요." : "이 조건에 맞는 항목이 없어요.") + "</p></div>";
+        document.getElementById("lcount").textContent = items.length + "개" + (canSpeak && p.kind === "vocab" && items.length ? " · 누르면 발음" : "");
+        document.getElementById("lmore").hidden = items.length <= shown;
+        var go = document.getElementById("lgo");
+        go.disabled = !items.length;
+        go.textContent = "이 목록 " + Math.min(LIST_DRILL, items.length) + "문제 풀기";
+      }
+      bindSeg("lk", function (v) { p.kind = v; filter(); });
+      bindSeg("ls", function (v) { p.st = v; filter(); });
+      document.getElementById("lq").addEventListener("input", function (e) { p.q = e.target.value; filter(); });
+      document.getElementById("lmore").addEventListener("click", function () { shown += LIST_PAGE; draw(); });
+      document.getElementById("llist").addEventListener("click", function (e) {
+        var r = e.target.closest && e.target.closest(".word-row[data-say]");
+        if (r && canSpeak) speak(r.dataset.say);
+      });
+      document.getElementById("lgo").addEventListener("click", function () {
+        var pick = C.shuffle(items).slice(0, LIST_DRILL);
+        var qs = pick.map(function (x) {
+          if (p.kind !== "vocab") return C.buildGrammarQuestion(level, x);
+          return C.buildVocabQuestion(level, x, data.vocab, C.pickVocabMode(x, S.cards[C.vocabId(level, x)]));
+        });
+        runSession({ title: "단어장 연습", questions: qs, requeueWrong: true, back: "#/list" });
+      });
+      filter();
+    })).catch(stillHere(loadError));
+  };
+
   // ---------- 오답 노트 ----------
-  var wrongFilter = "all";
+  var wrongFilter = "all", WRONG_PAGE = 50;
+  function wrongNoteRow(x) {
+    return wrongRowHtml(x.q).replace('<div class="a">', '<div class="a"><span class="pill bad" style="margin-right:6px">' + x.n + "회</span>");
+  }
   routes.wrong = function () {
     var level = S.level;
     $view.innerHTML = '<div class="empty">불러오는 중…</div>';
@@ -737,13 +923,18 @@
         (shown.length
           ? '<button class="btn block" id="wrong-go" style="margin:14px 0">이 목록 다시 풀기 (' + Math.min(shown.length, 30) + "문제)</button>" +
             '<p class="small muted" style="margin:-4px 2px 12px">다시 풀어서 맞히면 노트에서 빠집니다. 많이 틀린 순서입니다.</p>' +
-            '<div class="wrong-list">' + shown.map(function (x) {
-              return wrongRowHtml(x.q).replace('<div class="a">', '<div class="a"><span class="pill bad" style="margin-right:6px">' + x.n + "회</span>") +
-                "";
-            }).join("") + "</div>" +
+            '<div class="wrong-list" id="wrong-list">' + shown.slice(0, WRONG_PAGE).map(wrongNoteRow).join("") + "</div>" +
+            (shown.length > WRONG_PAGE ? '<button class="btn block secondary" id="wrong-more" style="margin-top:12px">더 보기 (' + (shown.length - WRONG_PAGE) + "개 남음)</button>" : "") +
             '<div style="text-align:center;margin-top:14px"><button class="link-btn" id="wrong-clear">이 목록 비우기</button></div>'
           : '<div class="empty"><div class="big">🌱</div><p>' + (items.length ? "이 유형의 오답이 없어요." : "아직 오답이 없어요.<br>틀린 문제는 여기에 자동으로 모입니다.") + "</p></div>");
       bindSeg("wf", function (v) { wrongFilter = v; routes.wrong(); });
+      // 오답이 수백 개 쌓이면 한 번에 다 그리는 데 0.3초가 넘는다 — 50개씩 붙인다 (GPT 리뷰 #15)
+      var drawn = WRONG_PAGE, more = document.getElementById("wrong-more");
+      if (more) more.addEventListener("click", function () {
+        document.getElementById("wrong-list").insertAdjacentHTML("beforeend", shown.slice(drawn, drawn + WRONG_PAGE).map(wrongNoteRow).join(""));
+        drawn += WRONG_PAGE;
+        if (drawn >= shown.length) more.remove(); else more.textContent = "더 보기 (" + (shown.length - drawn) + "개 남음)";
+      });
       var goBtn = document.getElementById("wrong-go");
       if (goBtn) goBtn.addEventListener("click", function () {
         runSession({ title: "오답 다시 풀기", questions: shown.slice(0, 30).map(function (x) { return x.q; }), back: "#/wrong" });
@@ -751,8 +942,10 @@
       var clr = document.getElementById("wrong-clear");
       if (clr) clr.addEventListener("click", function () {
         if (!confirm("표시된 오답 " + shown.length + "개를 노트에서 지울까요? 학습 기록(복습 일정)은 그대로입니다.")) return;
-        shown.forEach(function (x) { delete S.wrong[x.id]; });
-        save(); routes.wrong();
+        var keep = {};
+        shown.forEach(function (x) { keep[x.id] = S.wrong[x.id]; delete S.wrong[x.id]; });
+        if (!save()) Object.keys(keep).forEach(function (id) { S.wrong[id] = keep[id]; });
+        routes.wrong();
       });
     })).catch(stillHere(loadError));
   };
@@ -834,54 +1027,127 @@
   }
 
   // ---------- 모의고사 ----------
+  // 푸는 중인 모의고사는 따로 저장해 둔다. 휴대폰은 뒤로 보낸 앱을 수시로 종료하는데,
+  // 40~60분짜리 답안이 통째로 사라지면 다시 풀 마음이 사라진다. 제출하거나 그만두면 지운다.
+  var MOCK_KEY = "jlptpwa:mock";
+  var SEC_LABEL = { vocab: "문자·어휘", grammar: "문법", reading: "독해" };
+  function loadSavedMock() {
+    try {
+      var m = JSON.parse(localStorage.getItem(MOCK_KEY));
+      if (!isObj(m) || m.v !== 1 || C.LEVELS.indexOf(m.level) < 0 || !Array.isArray(m.questions) || !m.questions.length ||
+        !Array.isArray(m.answers) || m.answers.length !== m.questions.length) return null;
+      var ok = m.questions.every(function (q) {
+        return isObj(q) && SEC_LABEL[q.section] && KIND_LABEL[q.kind] && typeof q.prompt === "string" && typeof q.id === "string" &&
+          Array.isArray(q.choices) && q.choices.length >= 2 && q.choices.every(function (c) { return typeof c === "string"; }) &&
+          q.answer >= 0 && q.answer < q.choices.length && (q.kind !== "reading" || isObj(q.passage)) && (q.kind !== "vocab" || isObj(q.reveal));
+      });
+      if (!ok) return null;
+      return {
+        level: m.level, minutes: num(m.minutes, 1, 300, 40), questions: m.questions,
+        answers: m.answers.map(function (a, i) { a = Math.floor(+a); return a >= 0 && a < m.questions[i].choices.length ? a : -1; }),
+        flags: isObj(m.flags) ? m.flags : {}, idx: Math.floor(num(m.idx, 0, m.questions.length - 1, 0)),
+        remaining: num(m.remaining, 0, 6 * 3600, 0), elapsed: num(m.elapsed, 0, 1e6, 0)
+      };
+    } catch (e) { return null; }
+  }
+  function clearSavedMock() { try { localStorage.removeItem(MOCK_KEY); } catch (e) { /* 저장소를 못 쓰는 기기 */ } }
+  // 저장할 때는 화면에 필요한 것만 남긴다 (독해 문항마다 지문 전체가 두 벌씩 들어가지 않게)
+  function slimQuestion(q) {
+    var o = {};
+    Object.keys(q).forEach(function (k) { o[k] = q[k]; });
+    if (q.kind !== "vocab") delete o.item;
+    if (q.passage) o.passage = { title: q.passage.title, text: q.passage.text, ko: q.passage.ko };
+    return o;
+  }
+  function fmtClock(s) { return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+  function answeredCount(m) { return m.answers.filter(function (a) { return a >= 0; }).length; }
   routes.mock = function () {
-    var level = S.level, bp = C.MOCK[level];
+    var level = S.level, bp = C.MOCK[level], saved = loadSavedMock();
     $view.innerHTML = '<h1 class="page-title">모의고사 · ' + C.LEVEL_LABEL[level] + "</h1>" +
+      (saved ? '<div class="card resume-card stack" id="resume-card"><div><b>풀던 모의고사가 있어요 · ' + C.LEVEL_LABEL[saved.level] + "</b>" +
+        '<div class="small muted">' + answeredCount(saved) + " / " + saved.questions.length + "문제 답함 · 남은 시간 " + fmtClock(Math.round(saved.remaining)) + "</div></div>" +
+        '<div class="row" style="gap:8px"><button class="btn small" id="mock-resume">이어서 풀기</button>' +
+        '<button class="btn small ghost" id="mock-discard">버리기</button></div></div>' : "") +
       '<div class="card stack"><div class="row between"><b>구성</b><span class="pill accent">' + bp.minutes + "분</span></div>" +
         '<div class="sec-row"><span>문자·어휘</span><b>' + bp.vocab + "문제</b></div>" +
         '<div class="sec-row"><span>문법</span><b>' + bp.grammar + "문제</b></div>" +
         '<div class="sec-row"><span>독해</span><b>' + bp.reading + "지문</b></div>" +
         '<p class="small muted">실제 시험을 줄인 연습판입니다. 풀이 중에는 정답을 보여 주지 않고, 제출 후 한꺼번에 채점합니다. 청해는 포함하지 않습니다. 점수는 참고용이며 실제 JLPT 척도 점수와 다릅니다. 실제 ' +
         C.LEVEL_LABEL[level] + " 합격 기준은 180점 만점에 " + C.PASS[level] + "점 이상이고, 구분별 기준점도 있습니다.</p>" +
+        '<p class="small muted" style="margin:0">풀다가 앱을 닫아도 답안과 남은 시간이 저장돼 이어서 풀 수 있습니다.</p>' +
         '<button class="btn block" id="mock-start">시작하기</button></div>' +
       '<p class="section-title">지난 기록</p>' + mockHistoryHtml(level);
     document.getElementById("mock-start").addEventListener("click", function () {
+      if (loadSavedMock() && !confirm("풀던 모의고사를 버리고 새로 시작할까요?")) return;
+      clearSavedMock();
       this.disabled = true;
       loadLevel(level).then(stillHere(function (data) { startMock(C.buildMock(level, data)); })).catch(stillHere(loadError));
     });
+    var rb = document.getElementById("mock-resume");
+    if (rb) rb.addEventListener("click", function () {
+      var m = loadSavedMock();
+      if (!m) return render();
+      this.disabled = true;
+      // 해설의 '내가 고른 답' 대비와 예문은 그 급수 데이터에서 찾는다
+      loadLevel(m.level).then(stillHere(function () { startMock({ level: m.level, minutes: m.minutes, questions: m.questions }, m); })).catch(stillHere(loadError));
+    });
+    var db = document.getElementById("mock-discard");
+    if (db) db.addEventListener("click", function () {
+      if (!confirm("풀던 모의고사를 버릴까요? 답안은 채점되지 않습니다.")) return;
+      clearSavedMock(); render();
+    });
   };
-  var SEC_LABEL = { vocab: "문자·어휘", grammar: "문법", reading: "독해" };
-  function startMock(mock) {
-    var qs = mock.questions, answers = qs.map(function () { return -1; }), flags = {}, idx = 0;
-    var endAt = Date.now() + mock.minutes * 60000, startedAt = Date.now();
+  var mockPersist = null; // 푸는 중인 모의고사를 저장하는 함수 (앱이 뒤로 가거나 닫힐 때 부른다)
+  function flushMock() { if (mockPersist) mockPersist(); }
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flushMock(); });
+  window.addEventListener("pagehide", flushMock);
+  function startMock(mock, saved) {
+    var qs = mock.questions, idx = saved ? saved.idx : 0, flags = saved ? saved.flags : {};
+    var answers = saved ? saved.answers : qs.map(function () { return -1; });
+    // 남은 시간은 앱이 열려 있는 동안만 줄어든다: 기기가 앱을 종료한 시간까지 깎으면 이어 풀기가 의미 없다
+    var endAt = Date.now() + (saved ? saved.remaining * 1000 : mock.minutes * 60000);
+    var spentBefore = saved ? saved.elapsed : 0, resumedAt = Date.now();
+    var slim = qs.map(slimQuestion);
     setSession(true);
-    leaveGuard = function () { return confirm("모의고사를 그만둘까요? 답안은 저장되지 않습니다."); };
+    leaveGuard = function () {
+      if (!confirm("모의고사를 그만둘까요? 지금까지의 답안은 지워지고 채점되지 않습니다.")) return false;
+      mockPersist = null; clearSavedMock(); return true;
+    };
+    function qnavLabel(i) { return (i + 1) + "번" + (answers[i] >= 0 ? " 답함" : " 안 풂") + (flags[i] ? " · 나중에 보기" : ""); }
     function remaining() { return Math.max(0, Math.round((endAt - Date.now()) / 1000)); }
-    function fmt(s) { return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+    function elapsed() { return spentBefore + Math.round((Date.now() - resumedAt) / 1000); }
+    mockPersist = function () {
+      try {
+        localStorage.setItem(MOCK_KEY, JSON.stringify({ v: 1, level: mock.level, minutes: mock.minutes, questions: slim,
+          answers: answers, flags: flags, idx: idx, remaining: remaining(), elapsed: elapsed() }));
+      } catch (e) { /* 저장 공간이 없으면 이어 풀기만 못 한다 — 시험은 계속 */ }
+    };
     function draw() {
       var q = qs[idx];
       $view.innerHTML =
         '<div class="exam-head"><button class="close-btn" id="mquit" aria-label="그만두기">✕</button>' +
-        '<span class="timer" id="timer" role="timer" aria-label="남은 시간">' + fmt(remaining()) + "</span>" +
+        '<span class="timer" id="timer" role="timer" aria-label="남은 시간">' + fmtClock(remaining()) + "</span>" +
         '<span class="pill">' + SEC_LABEL[q.section] + '</span><span class="count small muted" style="margin-left:auto">' + (idx + 1) + " / " + qs.length + "</span></div>" +
         '<div class="q-card"><p class="q-instr">' + instrFor(q) + "</p>" + promptHtml(q, false) +
           '<div class="choices">' + q.choices.map(function (_, i) { return choiceHtml(q, i); }).join("") + "</div></div>" +
         '<div class="row" style="margin-top:12px;gap:8px"><button class="btn secondary small" id="mprev"' + (idx === 0 ? " disabled" : "") + ">← 이전</button>" +
-          '<button class="btn secondary small" id="mflag">' + (flags[idx] ? "★ 표시됨" : "☆ 나중에 보기") + "</button>" +
+          '<button class="btn secondary small" id="mflag" aria-pressed="' + !!flags[idx] + '">' + (flags[idx] ? "★ 표시됨" : "☆ 나중에 보기") + "</button>" +
           '<button class="btn small" id="mnext" style="margin-left:auto">' + (idx === qs.length - 1 ? "제출" : "다음 →") + "</button></div>" +
         '<p class="section-title">문제 목록</p><div class="qnav" id="qnav">' + qs.map(function (_, i) {
           return '<button type="button" data-i="' + i + '" class="' + (answers[i] >= 0 ? "answered " : "") + (i === idx ? "current " : "") + (flags[i] ? "flag" : "") +
-            '" aria-label="' + (i + 1) + "번" + (answers[i] >= 0 ? " 답함" : "") + '">' + (i + 1) + "</button>";
+            '" aria-label="' + qnavLabel(i) + '"' + (i === idx ? ' aria-current="true"' : "") + ">" + (i + 1) + "</button>";
         }).join("") + "</div>" +
         '<button class="btn block danger" id="msubmit" style="margin-top:16px">제출하고 채점하기</button>';
       $view.querySelectorAll(".choice").forEach(function (b) {
         var i = +b.dataset.i;
         if (answers[idx] === i) b.classList.add("picked");
+        b.setAttribute("aria-pressed", answers[idx] === i);
         b.addEventListener("click", function () {
           answers[idx] = i;
-          $view.querySelectorAll(".choice").forEach(function (x) { x.classList.toggle("picked", x === b); });
+          $view.querySelectorAll(".choice").forEach(function (x) { x.classList.toggle("picked", x === b); x.setAttribute("aria-pressed", x === b); });
           var nb = $view.querySelector('#qnav [data-i="' + idx + '"]');
-          if (nb) nb.classList.add("answered");
+          if (nb) { nb.classList.add("answered"); nb.setAttribute("aria-label", qnavLabel(idx)); }
+          mockPersist();
         });
       });
       document.getElementById("mquit").addEventListener("click", function () { go("#/mock"); });
@@ -890,11 +1156,19 @@
         if (idx === qs.length - 1) return trySubmit();
         idx++; draw(); window.scrollTo(0, 0);
       });
-      document.getElementById("mflag").addEventListener("click", function () { flags[idx] = !flags[idx]; draw(); });
+      document.getElementById("mflag").addEventListener("click", function () {
+        flags[idx] = !flags[idx];
+        this.textContent = flags[idx] ? "★ 표시됨" : "☆ 나중에 보기";
+        this.setAttribute("aria-pressed", !!flags[idx]);
+        var nb = $view.querySelector('#qnav [data-i="' + idx + '"]');
+        if (nb) { nb.classList.toggle("flag", !!flags[idx]); nb.setAttribute("aria-label", qnavLabel(idx)); }
+        mockPersist();
+      });
       document.getElementById("msubmit").addEventListener("click", trySubmit);
       $view.querySelectorAll("#qnav button").forEach(function (b) {
         b.addEventListener("click", function () { idx = +b.dataset.i; draw(); window.scrollTo(0, 0); });
       });
+      mockPersist();
     }
     function trySubmit() {
       var left = answers.filter(function (a) { return a < 0; }).length;
@@ -904,20 +1178,24 @@
     function submit() {
       stopTimers();
       leaveGuard = null;
+      mockPersist = null;
+      clearSavedMock();
       setSession(false);
       var sc = C.scoreMock(qs, answers);
       qs.forEach(function (q, i) { if (answers[i] >= 0) recordAnswer(q, answers[i] === q.answer, { noSrs: true }); }); // 안 푼 문제는 오답 노트에 넣지 않는다
-      var secs = Math.round((Date.now() - startedAt) / 1000);
+      var secs = elapsed();
       S.mocks.push({ level: mock.level, day: today(), total: sc.total, correct: sc.correct, pct: sc.pct, secs: secs, sections: sc.sections });
       if (S.mocks.length > 100) S.mocks = S.mocks.slice(-100);
       save();
+      requestPersist();
       showMockResult(mock, qs, answers, sc, secs);
     }
     draw();
     timers.push(setInterval(function () {
       var s = remaining(), el = document.getElementById("timer");
-      if (el) { el.textContent = fmt(s); el.classList.toggle("low", s <= 300); }
-      if (s <= 0) { toast("시간이 끝나 자동으로 제출했습니다."); submit(); }
+      if (el) { el.textContent = fmtClock(s); el.classList.toggle("low", s <= 300); }
+      if (s <= 0) { toast("시간이 끝나 자동으로 제출했습니다."); submit(); return; }
+      if (s % 20 === 0) mockPersist(); // 남은 시간도 틈틈이 저장
     }, 1000));
     keyHandler = function (e) {
       if (e.repeat) return;
@@ -980,7 +1258,10 @@
           }).join("") + "</select></div>" +
       "</div>" +
       '<p class="section-title">데이터</p><div class="card">' +
-        '<div class="set-row"><div><div class="lbl">백업 내보내기</div><div class="desc">학습 기록을 파일로 저장합니다</div></div><button class="btn small secondary" id="exp">내보내기</button></div>' +
+        (!isStandalone() && (installEvt || isIOS()) ? '<div class="set-row"><div><div class="lbl">홈 화면에 추가</div><div class="desc">' +
+          (installEvt ? "앱으로 설치하면 바로 열리고 오프라인에서도 씁니다" : "Safari 공유 버튼 → '홈 화면에 추가' · 앱으로 쓰면 기록이 정리 대상에서 빠집니다") + "</div></div>" +
+          (installEvt ? '<button class="btn small secondary" id="set-install">설치하기</button>' : "") + "</div>" : "") +
+        '<div class="set-row"><div><div class="lbl">백업 내보내기</div><div class="desc">학습 기록을 파일로 저장합니다 · ' + (S.lastBackup ? "마지막 백업 " + h(S.lastBackup) : "아직 백업 없음") + '</div></div><button class="btn small secondary" id="exp">내보내기</button></div>' +
         '<div class="set-row"><div><div class="lbl">백업 불러오기</div><div class="desc">내보낸 파일로 기록을 되돌립니다</div></div><button class="btn small secondary" id="imp-btn">불러오기</button><input type="file" id="imp" accept="application/json,.json" hidden></div>' +
         '<div class="set-row"><div><div class="lbl">기록 초기화</div><div class="desc">모든 학습 기록을 지웁니다</div></div><button class="btn small danger" id="reset">초기화</button></div>' +
       "</div>" +
@@ -988,20 +1269,25 @@
         '<p style="margin-top:0">학습 기록은 <b>이 기기의 브라우저에만</b> 저장되며 서버로 전송되지 않습니다. 회원 가입·광고·분석 도구가 없습니다.</p>' +
         '<p><a href="privacy.html">개인정보처리방침</a></p>' +
         '<p class="muted">JLPT(日本語能力試験)는 국제교류기금과 일본국제교육지원협회가 시행하는 시험입니다. 이 앱은 해당 기관과 관계없는 독립 학습 도구이며, 모든 문항은 새로 작성한 연습 문제입니다.</p>' +
-        '<p class="muted" style="margin-bottom:0">버전 <span id="ver">1.2.0</span></p></div>';
+        '<p class="muted" style="margin-bottom:0">버전 <span id="ver">' + APP_VERSION + "</span></p></div>";
     document.getElementById("set-level").addEventListener("click", openLevelSheet);
     document.getElementById("set-new").addEventListener("change", function (e) { st.newPerDay = +e.target.value; if (save()) toast("저장했습니다."); });
     document.getElementById("set-goal").addEventListener("change", function (e) { st.goal = +e.target.value; if (save()) toast("저장했습니다."); });
     document.getElementById("set-furi").addEventListener("change", function (e) { st.furigana = e.target.checked; save(); });
     document.getElementById("set-tts").addEventListener("change", function (e) { st.tts = e.target.checked; save(); if (st.tts) speak("こんにちは"); });
     document.getElementById("set-theme").addEventListener("change", function (e) { st.theme = e.target.value; save(); applyTheme(); });
-    document.getElementById("exp").addEventListener("click", exportData);
+    document.getElementById("exp").addEventListener("click", function () { exportData(); routes.settings(); });
+    var si = document.getElementById("set-install");
+    if (si) si.addEventListener("click", function () { var ev = installEvt; installEvt = null; if (ev) ev.prompt(); routes.settings(); });
     document.getElementById("imp").addEventListener("change", importData);
     document.getElementById("imp-btn").addEventListener("click", function () { document.getElementById("imp").click(); });
     document.getElementById("reset").addEventListener("click", function () {
       if (!confirm("모든 학습 기록(복습 일정, 오답, 통계, 모의고사)을 지울까요? 되돌릴 수 없습니다. 먼저 백업을 내보내는 것을 권합니다.")) return;
-      var keepTheme = S.settings.theme;
-      S = freshState(); S.settings.theme = keepTheme; S.onboarded = true; save(); toast("초기화했습니다."); go("#/home");
+      var keepTheme = S.settings.theme, prev = S;
+      S = freshState(); S.settings.theme = keepTheme; S.onboarded = true;
+      if (!save()) { S = prev; return; } // 저장 실패: 지금 기록을 그대로 둔다 (save가 실패 안내를 띄운다)
+      clearSavedMock();
+      toast("초기화했습니다."); go("#/home");
     });
   };
   function selRow(id, label, desc, opts, cur, unit) {
@@ -1013,6 +1299,7 @@
       '<span class="switch"><input type="checkbox" role="switch" id="' + id + '"' + (on ? " checked" : "") + (disabled ? " disabled" : "") + "><span></span></span></div>";
   }
   function exportData() {
+    S.lastBackup = today(); save(); // 파일 안에도 이 날짜가 들어가게 먼저 적는다
     var blob = new Blob([JSON.stringify(S, null, 1)], { type: "application/json" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1025,11 +1312,15 @@
     if (!f) return;
     var rd = new FileReader();
     rd.onload = function () {
-      try {
-        var d = sanitize(JSON.parse(rd.result));
-        if (!d) throw new Error("형식");
-      } catch (err) { toast("니혼고 스텝 백업 파일이 아닙니다."); return; }
-      if (!confirm("현재 기록을 이 백업으로 바꿀까요?")) return;
+      var raw, d;
+      try { raw = JSON.parse(rd.result); } catch (err) { toast("파일을 읽지 못했습니다. 니혼고 스텝에서 내보낸 백업 파일인지 확인하세요."); return; }
+      // v:1만 맞고 속이 비거나 깨진 파일을 받아들이면 지금 기록이 빈 상태로 덮인다 (GPT 리뷰 #1)
+      if (!isObj(raw) || raw.v !== 1 || !isObj(raw.settings) || !isObj(raw.cards) || !isObj(raw.daily) || !(d = sanitize(raw))) {
+        toast("니혼고 스텝 백업 파일이 아니거나 내용이 깨져 있습니다."); return;
+      }
+      var nCards = Object.keys(d.cards).length, nNow = Object.keys(S.cards).length;
+      if (!confirm("이 백업에는 학습 카드 " + nCards + "개, 오답 " + Object.keys(d.wrong).length + "개, 모의고사 " + d.mocks.length + "회가 있습니다" +
+        (d.lastBackup ? " (" + d.lastBackup + " 백업)" : "") + ".\n지금 기록(학습 카드 " + nNow + "개)을 이 백업으로 바꿀까요?")) return;
       var prev = S;
       S = d;
       if (!save()) { S = prev; return; } // 저장에 실패하면 지금 기록을 그대로 둔다
@@ -1043,16 +1334,38 @@
   applyTheme();
   if (!location.hash) history.replaceState(null, "", "#/home");
   render();
+  // 새 버전: 홈 화면 앱은 '완전히 닫기'가 잘 안 돼서, 기다리기만 하면 고친 문항이 몇 주씩 안 간다.
+  // 새 서비스워커가 준비되면 아래에 '업데이트' 막대를 띄우고, 누르면 바로 바꿔 다시 연다. 학습·시험 중에는 숨긴다(CSS).
+  var waitingSW = null, updateAsked = false, swReg = null, lastSwCheck = Date.now();
+  function offerUpdate(w) {
+    waitingSW = w;
+    var bar = document.getElementById("update-bar");
+    if (bar) bar.hidden = false;
+  }
+  document.getElementById("update-go").addEventListener("click", function () {
+    updateAsked = true;
+    if (waitingSW) waitingSW.postMessage("skipWaiting"); else location.reload();
+  });
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    // 처음 설치될 때도 controllerchange가 난다 — 사용자가 업데이트를 누른 경우에만 다시 연다
+    navigator.serviceWorker.addEventListener("controllerchange", function () { if (updateAsked) { updateAsked = false; location.reload(); } });
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("sw.js").then(function (reg) {
+        swReg = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
         reg.addEventListener("updatefound", function () {
           var w = reg.installing;
           if (w) w.addEventListener("statechange", function () {
-            if (w.state === "installed" && navigator.serviceWorker.controller) toast("새 버전이 준비됐습니다. 앱을 다시 열면 적용됩니다.");
+            if (w.state === "installed" && navigator.serviceWorker.controller) offerUpdate(w);
           });
         });
       }).catch(function () { /* 오프라인 캐시 없이도 동작 */ });
+    });
+    // 며칠씩 켜 두는 홈 화면 앱도 새 버전을 찾도록, 다시 열릴 때 한 시간에 한 번 확인한다
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState !== "visible" || !swReg || Date.now() - lastSwCheck < 3600e3) return;
+      lastSwCheck = Date.now();
+      swReg.update().catch(function () {});
     });
   }
   // 테스트에서 상태를 들여다볼 수 있게 (읽기 전용 용도)

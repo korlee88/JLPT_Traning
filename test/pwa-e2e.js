@@ -182,6 +182,36 @@ async function answerOne(page, pickCorrect) {
       await noOverflow(page, "모의고사 결과");
     });
 
+    await step("모의고사 이어 풀기: 새로고침해도 답안·표시·보던 문제가 남고, 제출하면 지워진다", async () => {
+      await page.goto(BASE + "#/home"); // 결과 화면도 주소가 #/mock이라 같은 주소로는 다시 그려지지 않는다
+      await page.waitForSelector(".hero");
+      await page.goto(BASE + "#/mock");
+      await page.click("#mock-start");
+      await page.waitForSelector("#timer");
+      await page.locator(".choice").nth(1).click();
+      assert.strictEqual(await page.locator('.choice[aria-pressed="true"]').count(), 1, "고른 보기를 접근성 속성으로 알린다");
+      await page.focus("#mflag");
+      await page.keyboard.press("Enter");
+      assert.strictEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), "mflag", "나중에 보기를 눌러도 포커스 유지");
+      assert.match(await page.getAttribute('#qnav [data-i="0"]', "aria-label"), /답함 · 나중에 보기/);
+      await page.click("#mnext");
+      await page.locator(".choice").nth(2).click();
+      await page.reload();
+      await page.waitForSelector("#mock-resume");
+      assert.match(await page.textContent("#resume-card"), /2 \/ \d+문제 답함/);
+      await page.click("#mock-resume");
+      await page.waitForSelector("#timer");
+      assert.strictEqual(await page.locator("#qnav button.answered").count(), 2, "답안 2개 복원");
+      assert.strictEqual(await page.locator("#qnav button.flag").count(), 1, "나중에 보기 복원");
+      assert.match(await page.textContent(".exam-head .count"), /^2 \//, "보던 문제로 돌아온다");
+      await page.click("#msubmit");
+      await page.waitForSelector(".result-score");
+      assert.strictEqual(await page.evaluate(() => localStorage.getItem("jlptpwa:mock")), null, "제출하면 임시 답안을 지운다");
+      await page.goto(BASE + "#/home");
+      await page.waitForSelector(".hero");
+      assert.strictEqual(await page.locator("#home-resume").count(), 0, "홈의 이어 풀기 배너도 사라진다");
+    });
+
     await step("통계: 5개 급수 진도 표와 14일 막대", async () => {
       await page.goto(BASE + "#/stats");
       await page.waitForSelector("#lv-table table");
@@ -220,11 +250,19 @@ async function answerOne(page, pickCorrect) {
     await step("백업: 깨진 파일은 거부, 숫자 칸의 HTML은 숫자로 정리돼 실행되지 않는다", async () => {
       await page.goto(BASE + "#/settings");
       const before = await page.evaluate(() => Object.keys(window.__app.state().cards).length);
-      const bad = JSON.stringify({ v: 1, cards: null, settings: null });
+      const bad = JSON.stringify({ v: 1, onboarded: true, cards: null, settings: null });
+      dialogAnswer = true; // 확인을 누르더라도
       await page.setInputFiles("#imp", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(bad) });
-      dialogAnswer = false;
       await page.waitForTimeout(300);
-      assert.strictEqual(await page.evaluate(() => Object.keys(window.__app.state().cards).length), before, "취소하면 그대로");
+      assert.strictEqual(await page.evaluate(() => Object.keys(window.__app.state().cards).length), before, "깨진 백업은 확인 전에 거부");
+      assert.match(await page.textContent("#toast"), /깨져/);
+      // 날짜 칸이 배열인 카드 하나가 홈 전체를 막지 않는다
+      await page.evaluate(() => { const s = window.__app.state(); s.cards["v:n4:テスト:てすと"] = { i: 3, e: 2.5, n: 1, l: 0, d: ["2026-12-20"], s: "2026-12-01", p: 0, r: 1 }; localStorage.setItem("jlptpwa:v1", JSON.stringify(s)); });
+      await page.goto(BASE + "#/home");
+      await page.reload();
+      await page.waitForSelector(".hero");
+      assert.strictEqual(await page.evaluate(() => window.__app.state().cards["v:n4:テスト:てすと"]), undefined, "잘못된 카드만 버린다");
+      await page.goto(BASE + "#/settings");
       const evil = JSON.stringify({ v: 1, onboarded: true, level: "n5", cards: {}, settings: { goal: "<img src=x onerror=window.__pwned=1>" },
         daily: { [new Date().toISOString().slice(0, 10)]: { a: "<img src=x onerror=window.__pwned=1>", c: 0, nw: {} } } });
       dialogAnswer = true;
@@ -233,6 +271,50 @@ async function answerOne(page, pickCorrect) {
       await page.waitForTimeout(300);
       assert.strictEqual(await page.evaluate(() => window.__pwned), undefined, "HTML이 실행되지 않음");
       assert.strictEqual(await page.evaluate(() => typeof window.__app.state().settings.goal), "number");
+      // 저장이 실패하면 초기화도 하지 않는다 ('초기화했습니다'가 뜨고 화면만 비던 문제)
+      await page.goto(BASE + "#/settings");
+      await page.evaluate(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException("full", "QuotaExceededError"); }; });
+      await page.click("#reset");
+      const daily = await page.evaluate(() => Object.keys(window.__app.state().daily).length);
+      await page.evaluate(() => { Storage.prototype.setItem = window.__set; });
+      assert.ok(daily > 0, "저장 실패 시 기록 유지");
+      assert.match(await page.textContent("#toast"), /저장하지 못했습니다/);
+    });
+
+    await step("단어장: 뜻·읽기로 찾고, 상태로 좁히고, 고른 목록만 푼다", async () => {
+      await page.goto(BASE + "#/list");
+      await page.waitForSelector(".word-row");
+      const v = await page.evaluate(async () => (await window.__app.loadLevel(window.__app.state().level)).vocab[5]);
+      await page.fill("#lq", v[2]);
+      assert.ok((await page.locator(".word-row").allTextContents()).some((t) => t.includes(v[0])), "뜻으로 찾기");
+      await page.fill("#lq", v[1]);
+      assert.ok((await page.locator(".word-row").allTextContents()).some((t) => t.includes(v[0])), "읽기로 찾기");
+      await page.fill("#lq", "zzzz없는말");
+      assert.strictEqual(await page.locator(".word-row").count(), 0);
+      assert.ok(await page.locator("#lgo").isDisabled(), "빈 목록은 풀 수 없다");
+      await page.fill("#lq", "");
+      await page.click('#lk [data-v="grammar"]');
+      await page.waitForSelector(".gram-row");
+      await page.locator(".gram-row summary").first().click();
+      assert.strictEqual(await page.locator(".gram-row[open] .gr-ex b").count(), 1, "예문의 정답 부분을 강조");
+      await page.click('#ls [data-v="new"]');
+      assert.ok(await page.locator(".gram-row").count() > 0);
+      await noOverflow(page, "단어장");
+      await page.click("#lgo");
+      await page.waitForSelector(".q-card");
+      assert.match(await page.textContent(".q-meta"), /문법/);
+      await page.click("#quit");
+      await page.waitForSelector("#lq");
+    });
+
+    await step("본문으로 건너뛰기: 화면은 그대로, 포커스만 본문으로", async () => {
+      await page.goto(BASE + "#/settings");
+      await page.waitForSelector("#exp");
+      await page.focus(".skip");
+      await page.keyboard.press("Enter");
+      assert.strictEqual(await page.evaluate(() => location.hash), "#/settings");
+      assert.ok(await page.locator("#exp").count(), "설정 화면 유지");
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), "view");
     });
 
     await step("문맥 어휘(文脈規定): 연습에서 풀고, 해설 배지가 후리가나로 보인다", async () => {
@@ -285,13 +367,44 @@ async function answerOne(page, pickCorrect) {
       await page.click("#quit");
     });
 
-    await step("320px: 모든 화면에 가로 넘침 없음", async () => {
+    await step("새 버전: 업데이트 막대를 누르면 새 서비스워커로 바뀌어 다시 열린다", async () => {
+      await page.goto(BASE + "#/home");
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+      assert.ok(await page.locator("#update-bar").isHidden(), "평소에는 숨김");
+      // 스크립트 주소가 바뀌면 브라우저는 새 버전으로 보고 설치한다(실배포에서는 sw.js 내용이 바뀐 경우와 같다)
+      await page.evaluate(() => navigator.serviceWorker.register("sw.js?update-test=1"));
+      await page.waitForSelector("#update-bar:not([hidden])", { timeout: 15000 });
+      await Promise.all([page.waitForEvent("load"), page.click("#update-go")]);
+      await page.waitForFunction(() => navigator.serviceWorker.controller && /update-test/.test(navigator.serviceWorker.controller.scriptURL));
+      await page.waitForSelector(".hero");
+    });
+
+    await step("320px: 모든 화면과 긴 독해 풀이 화면에 가로 넘침 없음, 질문으로 이동", async () => {
       await page.setViewportSize(SMALL);
-      for (const r of ["home", "practice", "mock", "wrong", "stats", "settings"]) {
+      for (const r of ["home", "practice", "mock", "wrong", "stats", "settings", "list"]) {
         await page.goto(BASE + "#/" + r);
         await page.waitForTimeout(150);
         await noOverflow(page, r);
       }
+      // 실제 풀이 화면: N1 긴 지문은 질문·보기가 첫 화면 아래라 이동 버튼을 둔다 (N1 30편 중 26편이 260자 넘음)
+      await page.evaluate(() => { const s = window.__app.state(); s.level = "n1"; localStorage.setItem("jlptpwa:v1", JSON.stringify(s)); });
+      let jumped = false;
+      for (let k = 0; k < 6 && !jumped; k++) {
+        await page.goto(BASE + "#/practice");
+        await page.click('#pk [data-v="reading"]');
+        await page.click("#pstart");
+        await page.waitForSelector(".passage");
+        await noOverflow(page, "N1 독해 풀이");
+        if (await page.locator(".jump-q").count()) {
+          await page.click(".jump-q");
+          await page.waitForTimeout(700); // 부드러운 스크롤
+          assert.ok(await inViewport(page, "#q-ask"), "질문·보기로 이동하면 질문이 화면 안");
+          jumped = true;
+        }
+        await page.click("#quit");
+        await page.waitForSelector("#pstart");
+      }
+      assert.ok(jumped, "N1 긴 지문에 이동 버튼");
       await page.setViewportSize(PHONE);
     });
 

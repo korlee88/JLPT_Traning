@@ -124,6 +124,7 @@
   // 3. 잊은 카드는 1일부터 다시 시작하지 않는다. 다시 맞히면 잊기 전 간격의 40%로 돌아간다.
   // 4. 간격이 7일 이상이면 ±5% 흔들어 같은 날 복습이 한꺼번에 몰리지 않게 한다(카드마다 고정된 값이라 재현 가능).
   var LEECH = 4; // 이만큼 잊으면 '약점 카드'
+  var REVIEW_CAP = 200; // 하루 복습 상한. 화면이 오늘 이미 한 복습 수를 빼서 넘긴다
   var MAX_INTERVAL = 365;
   function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
   function gradeCard(card, correct, today, opts) {
@@ -153,7 +154,9 @@
     } else {
       c.l += 1;
       c.n = 0;
-      if (c.i >= 1) c.p = c.i;
+      // 재학습 중(p가 남아 있음)에 또 틀려도 잊기 전 간격은 지킨다 — 30일 카드가 재시도로 1일이 된 뒤 다시 틀리면
+      // p가 1로 덮여 회복 간격이 12일에서 1일로 무너지던 결함(GPT 리뷰 2026-12-24 #5)
+      if (c.i >= 1) c.p = Math.max(c.p, c.i);
       c.e = Math.max(1.3, Math.round((c.e - 0.2) * 100) / 100);
       c.i = 0;
     }
@@ -284,7 +287,7 @@
   // 복습 기한이 된 카드 먼저, 그다음 새 항목. 독해는 지문 단위라 SRS 대상에서 뺀다.
   function dailyQueue(level, data, cards, today, newLimit, rng, maxReviews) {
     rng = rng || Math.random;
-    maxReviews = maxReviews || 200;
+    maxReviews = maxReviews == null ? REVIEW_CAP : maxReviews; // 0이면 오늘 몫을 다 쓴 것 — 0도 그대로 지킨다
     var due = [], fresh = [];
     data.vocab.forEach(function (v) {
       var id = vocabId(level, v), c = cards[id];
@@ -432,7 +435,7 @@
     rngFrom: rngFrom, shuffle: shuffle,
     escapeHtml: escapeHtml, rubyHtml: rubyHtml, plain: plain, kanaOf: kanaOf,
     hasKanji: hasKanji, isKana: isKana, readingVariants: readingVariants, wordReadingVariants: wordReadingVariants,
-    gradeCard: gradeCard, qualityFromTime: qualityFromTime, isDue: isDue, isLeech: isLeech, cardStage: cardStage, LEECH: LEECH,
+    gradeCard: gradeCard, qualityFromTime: qualityFromTime, isDue: isDue, isLeech: isLeech, cardStage: cardStage, LEECH: LEECH, REVIEW_CAP: REVIEW_CAP,
     pickVocabMode: pickVocabMode, forecast: forecast, leeches: leeches,
     vocabId: vocabId, grammarId: grammarId, readingQId: readingQId, ctxId: ctxId, isLevelCard: isLevelCard, buildCtxQuestion: buildCtxQuestion,
     vocabModes: vocabModes, buildVocabQuestion: buildVocabQuestion,

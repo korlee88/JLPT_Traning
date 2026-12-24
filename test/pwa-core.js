@@ -63,6 +63,10 @@ t("SRS: 잊은 카드는 잊기 전 간격의 40%로 돌아간다, 재시도 뒤
   // 앱의 세션 재시도: 같은 날 다시 맞히면 i=1, 내일로. 내일 맞히면 p를 쓴다
   const retry = Object.assign({}, c, { i: 1, d: "2027-02-02" });
   assert.strictEqual(C.gradeCard(retry, true, "2027-02-02").i, 20);
+  // 재시도로 1일이 된 카드를 다음 날 또 틀려도 잊기 전 간격(50)은 남는다 — 1로 덮이면 회복 간격이 1일로 무너진다
+  const again = C.gradeCard(retry, false, "2027-02-02");
+  assert.strictEqual(again.p, 50, "재학습 중 오답이 p를 덮지 않는다");
+  assert.strictEqual(C.gradeCard(again, true, "2027-02-02").i, 20);
 });
 
 t("SRS: 긴 간격은 카드마다 조금씩 흔들려 한날에 몰리지 않는다, 같은 카드는 재현 가능", () => {
@@ -97,6 +101,10 @@ t("오늘의 학습 큐: 많이 밀린 순서, 하루 상한", () => {
   const q = C.dailyQueue("n5", data, cards, "2027-01-10", 10, C.rngFrom(1), 200);
   assert.strictEqual(q.due.length, 200); assert.strictEqual(q.dueCount, 300);
   assert.strictEqual(q.due[0].item, urgent, "3일 간격이 2일 밀린 카드가 맨 앞");
+  // 하루 상한은 남은 몫을 넘겨받는다: 0이면 복습을 더 내지 않는다(기본값 200으로 되돌아가지 않음)
+  const spent = C.dailyQueue("n5", data, cards, "2027-01-10", 10, C.rngFrom(1), 0);
+  assert.strictEqual(spent.due.length, 0); assert.strictEqual(spent.dueCount, 300);
+  assert.strictEqual(C.dailyQueue("n5", data, cards, "2027-01-10", 10, C.rngFrom(1)).due.length, C.REVIEW_CAP, "생략하면 기본 상한");
 });
 
 t("후리가나 표기 변환", () => {
@@ -193,6 +201,15 @@ t("연속 학습일: 오늘 안 했으면 어제부터 센다", () => {
   daily["2026-12-23"] = { a: 2 };
   assert.strictEqual(C.streak(daily, "2026-12-23"), 4);
   assert.strictEqual(C.streak({ "2026-12-20": { a: 3 } }, "2026-12-23"), 0);
+});
+
+t("배포: 설정 화면 버전과 서비스워커 VERSION이 같다", () => {
+  const fs = require("fs"), path = require("path");
+  const app = fs.readFileSync(path.join(__dirname, "../pwa/app.js"), "utf8");
+  const sw = fs.readFileSync(path.join(__dirname, "../pwa/sw.js"), "utf8");
+  const av = (app.match(/APP_VERSION = "([\d.]+)"/) || [])[1], sv = (sw.match(/VERSION = "ns-([\d.]+)"/) || [])[1];
+  assert.ok(av && sv, "버전 문자열을 찾지 못함");
+  assert.strictEqual(av, sv, "app.js APP_VERSION과 sw.js VERSION을 같이 올린다");
 });
 
 console.log(`\npwa-core: ${n}개 통과`);

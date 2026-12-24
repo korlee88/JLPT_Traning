@@ -22,6 +22,7 @@
   --font-ko: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
   --font-ja: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
   --tabbar-h: 64px;
+  --ok-strong: #157a4a; --bad-strong: #b4322a; --on-strong: #ffffff; /* 번호 배지: 흰 글자 대비 5.4:1 · 6.1:1 */
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -30,6 +31,7 @@
     --line: #313644; --primary: #8b97ff; --primary-ink: #11131a; --primary-soft: #2a2f52;
     --accent: #ff8aa8; --accent-soft: #3d2530; --ok: #4fd194; --ok-soft: #1c3a2d; --bad: #ff7a70; --bad-soft: #42221f;
     --warn: #f0b44c; --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+    --ok-strong: #4fd194; --bad-strong: #ff7a70; --on-strong: #11131a; /* 다크: 밝은 바탕+어두운 글자 9.6:1 · 7.3:1 */
     color-scheme: dark;
   }
 }
@@ -38,6 +40,7 @@
   --line: #313644; --primary: #8b97ff; --primary-ink: #11131a; --primary-soft: #2a2f52;
   --accent: #ff8aa8; --accent-soft: #3d2530; --ok: #4fd194; --ok-soft: #1c3a2d; --bad: #ff7a70; --bad-soft: #42221f;
   --warn: #f0b44c; --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --ok-strong: #4fd194; --bad-strong: #ff7a70; --on-strong: #11131a;
   color-scheme: dark;
 }
 
@@ -188,15 +191,15 @@ main { max-width: 720px; margin: 0 auto; padding: 8px 16px 24px; outline: none; 
   background: var(--surface); border: 2px solid var(--line); border-radius: 14px; cursor: pointer; font-size: 18px; line-height: 1.6;
   transition: border-color .12s, background .12s;
 }
-.choice:hover:not(:disabled) { border-color: var(--primary); }
+@media (hover: hover) { .choice:hover:not(:disabled) { border-color: var(--primary); } }
 .choice .no { flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; font-size: 13px; font-weight: 800; color: var(--muted); font-family: var(--font-ko); }
 .choice rt { font-size: .55em; color: var(--muted); }
 .choice.ko { font-family: var(--font-ko); font-size: 17px; }
 .choice:disabled { cursor: default; }
 .choice.correct { border-color: var(--ok); background: var(--ok-soft); }
-.choice.correct .no { background: var(--ok); color: #fff; }
+.choice.correct .no { background: var(--ok-strong); color: var(--on-strong); }
 .choice.wrong { border-color: var(--bad); background: var(--bad-soft); }
-.choice.wrong .no { background: var(--bad); color: #fff; }
+.choice.wrong .no { background: var(--bad-strong); color: var(--on-strong); }
 .choice.picked { border-color: var(--primary); background: var(--primary-soft); }
 .choice.picked .no { background: var(--primary); color: var(--primary-ink); }
 .choice.dim { opacity: .55; }
@@ -310,3 +313,40 @@ body.in-session .toast { bottom: 24px; }
 .feedback .next-review { margin-top: 10px; font-size: 13px; color: var(--muted); }
 .feedback .next-review b { color: var(--text); }
 .wrong-row .mine { margin-top: 4px; font-size: 13px; color: var(--bad); }
+
+/* 결과 화면 오답 줄: 문장이 길어도 유형 배지가 두 줄로 쪼개지지 않게 */
+.wrong-row .top .pill { flex-shrink: 0; white-space: nowrap; }
+
+/* 풀던 모의고사 · 설치/백업 안내 */
+.resume-card { display: flex; gap: 12px; margin-bottom: 12px; border: 2px solid var(--accent); color: inherit; text-decoration: none; }
+a.resume-card { align-items: center; }
+.resume-card .chev { margin-left: auto; color: var(--muted); }
+.hint-card { margin-top: 12px; border-left: 4px solid var(--primary); }
+
+/* 새 버전 막대: 탭바 위. 학습·시험 중에는 숨긴다(풀던 화면이 다시 열리며 사라지지 않게) */
+.update-bar:not([hidden]) { display: flex; }
+.update-bar { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); z-index: 45; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--surface); color: var(--text); border: 2px solid var(--primary); border-radius: 14px; padding: 8px 8px 8px 14px; box-shadow: var(--shadow); font-size: 14px; font-weight: 700; max-width: 560px; margin: 0 auto; }
+body.in-session .update-bar { display: none; }
+
+/* 단어장 */
+.search { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); min-height: 44px; }
+.word-list { display: grid; gap: 8px; }
+.word-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: var(--surface); border: 0; border-radius: 14px; box-shadow: var(--shadow); padding: 10px 14px; color: inherit; font: inherit; }
+button.word-row { cursor: pointer; }
+.word-row .wr-main { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
+.wr-word { font-family: var(--font-ja); font-size: 19px; font-weight: 700; }
+.wr-read { font-family: var(--font-ja); font-size: 13px; color: var(--muted); }
+.word-row .wr-mean { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.wr-st { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--surface-2); border: 2px solid var(--line); margin-left: auto; }
+.wr-st.st-learning { background: var(--primary); border-color: var(--primary); opacity: .6; }
+.wr-st.st-mastered { background: var(--ok); border-color: var(--ok); }
+.wr-st.st-wrong { box-shadow: 0 0 0 3px var(--bad-soft); border-color: var(--bad); }
+.gram-row { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); padding: 10px 14px; }
+.gram-row summary { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.gram-row .gr-ex { font-family: var(--font-ja); font-size: 17px; line-height: 1.9; margin: 8px 0 2px; }
+.gram-row .gr-ex b { color: var(--primary); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#ls button { flex: 1 1 auto; padding: 6px 8px; white-space: nowrap; }
+.jump-q { display: block; margin: 0 0 8px auto; }
+#q-ask { scroll-margin-top: 12px; } /* 이동 버튼으로 올렸을 때 질문이 화면 끝에 붙지 않게 */
