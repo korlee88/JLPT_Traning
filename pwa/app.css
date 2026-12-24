@@ -388,3 +388,5 @@ button.lline { cursor: pointer; }
 .feedback + .lscript { margin-top: 12px; background: var(--surface); box-shadow: var(--shadow); }
 @media (hover: hover) { .feedback + .lscript button.lline:not(.speaking):hover { background: var(--surface-2); } }
 .ltip { margin: 8px 4px 0; line-height: 1.6; }
+.account-entry .topbar-actions,
+.account-entry .tabbar { display: none; }

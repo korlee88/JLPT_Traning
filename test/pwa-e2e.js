@@ -292,6 +292,7 @@ async function answerOne(page, pickCorrect) {
       await page.waitForSelector(".hero");
       assert.strictEqual(await page.evaluate(() => window.__app.state().cards["v:n4:テスト:てすと"]), undefined, "잘못된 카드만 버린다");
       await page.goto(BASE + "#/settings");
+      const previous = await page.evaluate(() => JSON.stringify(window.__app.state()));
       const evil = JSON.stringify({ v: 1, onboarded: true, level: "n5", cards: {}, settings: { goal: "<img src=x onerror=window.__pwned=1>" },
         daily: { [new Date().toISOString().slice(0, 10)]: { a: "<img src=x onerror=window.__pwned=1>", c: 0, nw: {} } } });
       dialogAnswer = true;
@@ -308,6 +309,10 @@ async function answerOne(page, pickCorrect) {
       await page.evaluate(() => { Storage.prototype.setItem = window.__set; });
       assert.ok(daily > 0, "저장 실패 시 기록 유지");
       assert.match(await page.textContent("#toast"), /저장하지 못했습니다/);
+      await page.reload();
+      await page.click("#undo-import");
+      await page.waitForSelector(".hero");
+      assert.strictEqual(await page.evaluate(() => JSON.stringify(window.__app.state())), previous);
     });
 
     await step("단어장: 뜻·읽기로 찾고, 상태로 좁히고, 고른 목록만 푼다", async () => {
