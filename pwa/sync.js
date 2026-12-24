@@ -285,6 +285,12 @@
       emit("이 기기에 저장했습니다. 계정에 백업할 예정입니다.");
       schedule(650);
     },
+    // 서버가 받은 신고의 rid만 돌려준다. 로그인하지 않았으면 보내지 않는다.
+    sendReports: async function (list) {
+      if (!account || !navigator.onLine) return [];
+      var result = await request("reports", { reports: list });
+      return result.code === 200 && Array.isArray(result.data.saved) ? result.data.saved : [];
+    },
     mount: mount,
     mountLeaderboard: mountLeaderboard,
     requiresLogin: function () { return signedOut; },

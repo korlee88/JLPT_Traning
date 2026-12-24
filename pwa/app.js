@@ -5,7 +5,7 @@
   var syncAccount = window.StudySync;
   var KEY = "jlptpwa:v1";
   var RECOVERY_KEY = syncAccount.scope("jlptpwa:before-import");
-  var APP_VERSION = "1.3.4"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
+  var APP_VERSION = "1.4.0"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
   var LEVEL_INFO = {
     n5: "기초 · 히라가나·기본 단어와 문형",
     n4: "초급 · 일상 회화와 기본 문법",
@@ -921,6 +921,7 @@
     return '<div class="next-review">🗓 다음 복습: <b>' + when + "</b> · " + why + "</div>";
   }
   function feedbackHtml(q, correct, picked, inSession) {
+    reportTarget = { q: q, picked: picked }; // 화면에 떠 있는 해설 카드는 늘 하나다
     var body = "";
     if (q.kind === "vocab") {
       body = '<div class="answer-line">' + revealLine(q) + "</div>" + pickedContrast(q, picked) + exampleFor(q);
@@ -936,8 +937,93 @@
     var say = canSpeak && speechFor(q) ? ' <button type="button" class="say-btn" id="say">🔊 발음</button>' : "";
     return '<div class="feedback ' + (correct ? "ok" : "bad") + '" id="feedback" tabindex="-1"><h3>' +
       (correct ? "정답이에요! 🎉" : "아쉬워요 · 정답은 " + (q.answer + 1) + "번") + say + "</h3>" + body +
-      (inSession ? nextReviewLine(q, correct) : "") + "</div>";
+      (inSession ? nextReviewLine(q, correct) : "") +
+      '<div class="report-line"><button type="button" class="link-btn" data-report>🚩 문제 신고</button></div></div>';
   }
+
+  // ---------- 문항 신고 ----------
+  // 이상한 문항을 본 그 자리에서 적게 한다. 신고는 먼저 기기에 쌓고, 로그인 상태면 PC 서버로 보낸 뒤 지운다.
+  // 학습 기록(S)과 따로 둔다 — 초기화·백업 불러오기가 아직 보내지 못한 신고를 지우면 안 된다.
+  var REPORT_KEY = "jlptpwa:reports", REPORT_MAX = 200, REPORT_TEXT = 500;
+  var REPORT_TYPES = [["answer", "정답이 이상해요"], ["explain", "번역·해설이 이상해요"], ["typo", "오타·읽기가 틀렸어요"], ["audio", "소리가 이상해요"], ["etc", "기타"]];
+  var reportTarget = null, reportSending = false;
+  function loadReports() {
+    try {
+      var list = JSON.parse(localStorage.getItem(REPORT_KEY));
+      return Array.isArray(list) ? list.filter(function (r) { return isObj(r) && typeof r.rid === "string"; }) : [];
+    } catch (e) { return []; }
+  }
+  function storeReports(list) {
+    try { localStorage.setItem(REPORT_KEY, JSON.stringify(list)); return true; }
+    catch (e) { return false; }
+  }
+  // 문항이 나중에 고쳐져도 무엇을 보고 신고했는지 알 수 있게 그때의 글을 함께 남긴다
+  function makeReport(t, type, text) {
+    var q = t.q, prompt = q.kind === "listening" ? q.lis.q || (q.lis.s[0] ? q.lis.s[0][1] : "") : q.prompt;
+    var cut = function (s) { return C.plain(String(s || "")).slice(0, 300); };
+    return {
+      rid: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10), at: new Date().toISOString(), ver: APP_VERSION,
+      qid: q.id, level: q.level, kind: q.kind, mode: q.mode || "", prompt: cut(prompt),
+      answer: cut(q.choices[q.answer]), picked: t.picked >= 0 ? cut(q.choices[t.picked]) : "", type: type, text: text
+    };
+  }
+  function openReportSheet(t) {
+    openSheet('<h2 id="sheet-title">문제 신고</h2><form id="report-form">' +
+      '<fieldset class="report-types"><legend class="small muted">무엇이 이상한가요?</legend>' + REPORT_TYPES.filter(function (o) { return o[0] !== "audio" || canSpeak; }).map(function (o, i) {
+        return '<label><input type="radio" name="type" value="' + o[0] + '"' + (i ? "" : " checked") + "><span>" + o[1] + "</span></label>";
+      }).join("") + "</fieldset>" +
+      '<label class="small muted" for="report-text">어떤 점이 이상했는지 적어 주세요</label>' +
+      '<textarea id="report-text" name="text" rows="4" maxlength="' + REPORT_TEXT + '" required placeholder="예: 2번도 답이 될 수 있을 것 같아요"></textarea>' +
+      '<p class="small muted">문제 내용과 내가 고른 답은 자동으로 함께 저장됩니다. 개인정보는 적지 마세요.</p>' +
+      '<div class="row"><button class="btn">신고하기</button> <button class="btn secondary" type="button" id="report-cancel">취소</button></div></form>', function (el) {
+      el.querySelector("#report-cancel").addEventListener("click", closeSheet);
+      el.querySelector("#report-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var f = e.currentTarget, text = f.elements.text.value.trim();
+        if (!text) { f.elements.text.value = ""; f.reportValidity(); return; }
+        var list = loadReports();
+        if (list.length >= REPORT_MAX) { toast("보관한 신고가 " + REPORT_MAX + "건입니다. 설정에서 내보낸 뒤 비워 주세요."); closeSheet(); return; }
+        list.push(makeReport(t, f.elements.type.value, text));
+        if (!storeReports(list)) { toast("저장 공간이 부족해 신고를 저장하지 못했습니다."); return; } // 적은 글은 화면에 남긴다
+        closeSheet();
+        toast("신고를 저장했습니다. 고맙습니다!");
+        sendReports();
+      });
+    });
+  }
+  async function sendReports() {
+    var list = loadReports().slice(0, 50);
+    if (reportSending || !list.length) return;
+    reportSending = true;
+    var saved = [];
+    try { saved = await syncAccount.sendReports(list); }
+    catch (e) { /* 서버가 없거나 오프라인 — 기기에 남겨 두고 다음에 보낸다 */ }
+    reportSending = false;
+    if (!saved.length) return;
+    // 보내는 사이에 새로 적은 신고를 잃지 않게 다시 읽어서 보낸 것만 뺀다
+    if (!storeReports(loadReports().filter(function (r) { return saved.indexOf(r.rid) < 0; }))) return;
+    drawReportBox();
+    if (loadReports().length) sendReports();
+  }
+  function drawReportBox() {
+    var box = document.getElementById("report-box"), n = loadReports().length;
+    if (!box) return;
+    box.hidden = !n;
+    box.innerHTML = n ? '<div class="set-row"><div><div class="lbl">문항 신고 <span id="report-count">' + n + '</span>건</div><div class="desc">아직 보내지 않은 신고입니다. 로그인하면 자동으로 보내고, 파일로 내보내 전달할 수도 있습니다</div></div>' +
+      '<div class="report-btns"><button class="btn small secondary" id="report-exp">내보내기</button><button class="btn small ghost" id="report-clear">비우기</button></div></div>' : "";
+    if (!n) return;
+    document.getElementById("report-exp").addEventListener("click", function () {
+      downloadJson({ app: "nihongo-step", reports: loadReports() }, "nihongo-step-reports-" + today() + ".json");
+    });
+    document.getElementById("report-clear").addEventListener("click", function () {
+      if (!confirm("보내지 않은 신고 " + loadReports().length + "건을 지울까요? 내보내지 않았다면 되돌릴 수 없습니다.")) return;
+      if (storeReports([])) drawReportBox();
+    });
+  }
+  document.addEventListener("click", function (e) {
+    if (reportTarget && e.target.closest && e.target.closest("[data-report]")) openReportSheet(reportTarget);
+  });
+  window.addEventListener("online", sendReports);
 
   function runSession(opt) {
     var qs = opt.questions.slice();
@@ -1065,7 +1151,7 @@
     }
     draw();
     keyHandler = function (e) {
-      if (e.repeat || e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (sheet.open || e.repeat || e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (!answered && /^[1-4]$/.test(e.key)) {
         var n = +e.key - 1;
         if (n < qs[idx].choices.length) { e.preventDefault(); pick(n); }
@@ -1594,6 +1680,7 @@
         '<div class="set-row"><div><div class="lbl">백업 내보내기</div><div class="desc">학습 기록을 파일로 저장합니다 · ' + (S.lastBackup ? "마지막 백업 " + h(S.lastBackup) : "아직 백업 없음") + '</div></div><button class="btn small secondary" id="exp">내보내기</button></div>' +
         '<div class="set-row"><div><div class="lbl">백업 불러오기</div><div class="desc">현재 기록을 복구용으로 저장한 뒤 백업 파일의 기록으로 바꿉니다</div></div><button class="btn small secondary" id="imp-btn">불러오기</button><input type="file" id="imp" accept="application/json,.json" hidden></div>' +
         (readRecovery() ? '<div class="set-row"><div><div class="lbl">이전 기록 복구</div><div class="desc">이 기기에 보관한 복구용 기록으로 돌아갑니다</div></div><button class="btn small secondary" id="undo-import">복구</button></div>' : "") +
+        '<div id="report-box" hidden></div>' +
         '<div class="set-row"><div><div class="lbl">기록 초기화</div><div class="desc">모든 학습 기록을 지웁니다</div></div><button class="btn small danger" id="reset">초기화</button></div>' +
       "</div>" +
       '<section id="sync-panel" hidden></section><p class="section-title">정보</p><div class="card small">' +
@@ -1602,6 +1689,7 @@
         '<p class="muted">JLPT(日本語能力試験)는 국제교류기금과 일본국제교육지원협회가 시행하는 시험입니다. 이 앱은 해당 기관과 관계없는 독립 학습 도구이며, 모든 문항은 새로 작성한 연습 문제입니다.</p>' +
         '<p class="muted" style="margin-bottom:0">버전 <span id="ver">' + APP_VERSION + "</span></p></div>";
     syncAccount.mount();
+    drawReportBox();
     document.getElementById("set-level").addEventListener("click", openLevelSheet);
     document.getElementById("set-new").addEventListener("change", function (e) { st.newPerDay = +e.target.value; if (save()) toast("저장했습니다."); });
     document.getElementById("set-goal").addEventListener("change", function (e) { st.goal = +e.target.value; if (save()) toast("저장했습니다."); });
@@ -1645,10 +1733,13 @@
   }
   function exportData() {
     S.lastBackup = today(); save(); // 파일 안에도 이 날짜가 들어가게 먼저 적는다
-    var blob = new Blob([JSON.stringify(S, null, 1)], { type: "application/json" });
+    downloadJson(S, "nihongo-step-backup-" + today() + ".json");
+  }
+  function downloadJson(data, name) {
+    var blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "nihongo-step-backup-" + today() + ".json";
+    a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
@@ -1708,6 +1799,7 @@
     if (location.hash === "#/home" && !S.onboarded && !document.body.classList.contains("in-session") &&
         !document.activeElement.matches("input, button, select") && syncAccount.showWelcome()) go("#/account");
   });
+  sendReports();
   // 새 버전: 홈 화면 앱은 '완전히 닫기'가 잘 안 돼서, 기다리기만 하면 고친 문항이 몇 주씩 안 간다.
   // 새 서비스워커가 준비되면 아래에 '업데이트' 막대를 띄우고, 누르면 바로 바꿔 다시 연다. 학습·시험 중에는 숨긴다(CSS).
   var waitingSW = null, updateAsked = false, swReg = null, lastSwCheck = Date.now();

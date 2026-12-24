@@ -390,3 +390,13 @@ button.lline { cursor: pointer; }
 .ltip { margin: 8px 4px 0; line-height: 1.6; }
 .account-entry .topbar-actions,
 .account-entry .tabbar { display: none; }
+
+/* ---------- 문항 신고 ---------- */
+.report-line { margin-top: 10px; text-align: right; }
+.report-line .link-btn { min-height: 40px; font-size: 13px; }
+.report-types { border: 0; margin: 0 0 14px; padding: 0; }
+.report-types label { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.report-types input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+/* 16px 미만이면 iPhone이 입력할 때 화면을 확대한다 */
+#report-text { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 8px; padding: 12px; font: inherit; font-size: 16px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; resize: vertical; }
+.report-btns { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
