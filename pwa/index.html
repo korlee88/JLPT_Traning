@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>니혼고 스텝 — JLPT N5~N1</title>
+  <meta name="description" content="한국인 학습자를 위한 JLPT N5~N1 단어·문법·독해 퀴즈, 간격 반복 복습, 오답 노트, 모의고사. 오프라인에서도 동작합니다.">
+  <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14161c" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="니혼고 스텝">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/book-sun.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/book-sun-192.png">
+  <link rel="stylesheet" href="app.css">
+  <script>
+    // 첫 화면이 그려지기 전에 테마를 정해 깜빡임을 막는다
+    try {
+      var t = (JSON.parse(localStorage.getItem("jlptpwa:v1") || "{}").settings || {}).theme;
+      if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#view">본문으로 건너뛰기</a>
+  <header class="topbar">
+    <a class="brand" href="#/home" aria-label="니혼고 스텝 홈">
+      <img src="icons/book-sun.svg" alt="" width="28" height="28">
+      <span>니혼고 스텝</span>
+    </a>
+    <div class="topbar-actions">
+      <button class="level-chip" id="level-chip" type="button" aria-haspopup="dialog" aria-label="급수 바꾸기">N5</button>
+      <a class="icon-btn" href="#/settings" aria-label="설정">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Zm7.43-2.53a7.8 7.8 0 0 0 0-1.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.4 7.4 0 0 0-1.68-.98l-.36-2.54A.5.5 0 0 0 14.13 2h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.6.24-1.16.57-1.68.98l-2.39-.96a.5.5 0 0 0-.6.22L2.84 8.52a.5.5 0 0 0 .12.64l2.03 1.58a7.8 7.8 0 0 0 0 1.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.52.41 1.08.74 1.68.98l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.6-.24 1.16-.57 1.68-.98l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58Z"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="view" tabindex="-1" aria-live="polite"></main>
+
+  <nav class="tabbar" id="tabbar" aria-label="주요 메뉴">
+    <a href="#/home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>홈</span></a>
+    <a href="#/practice" data-tab="practice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h12a2 2 0 0 1 2 2v14l-4-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm16 4h1a1 1 0 0 1 1 1v12l-3-2"/></svg><span>연습</span></a>
+    <a href="#/mock" data-tab="mock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm2 9h8M8 15h8M8 7h4"/></svg><span>모의고사</span></a>
+    <a href="#/wrong" data-tab="wrong"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a1 1 0 0 1 1 1v17l-8-4-8 4V4a1 1 0 0 1 1-1Zm4.5 5.5 5 5m0-5-5 5"/></svg><span>오답</span></a>
+    <a href="#/stats" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg><span>통계</span></a>
+  </nav>
+
+  <dialog id="sheet" class="sheet" aria-labelledby="sheet-title"></dialog>
+  <div id="update-bar" class="update-bar" role="status" hidden><span>새 버전이 준비됐어요.</span><button type="button" class="btn small" id="update-go">업데이트</button></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <noscript><p class="noscript">이 앱은 JavaScript가 필요합니다.</p></noscript>
+  <script src="core.js"></script>
+  <script src="sync.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
