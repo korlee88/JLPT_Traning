@@ -1,6 +1,6 @@
 # GPT에게 보낼 프롬프트 — N3 데이터 작성
 
-방법은 두 가지다(`prompts/README.md`). **기본은 A**: 일반 ChatGPT 채팅에 붙여넣고, 나온 JSON을 Claude에게 그대로 전달한다. 한 번에 한 배치씩 보낸다.
+방법은 두 가지다(`prompts/README.md`). **기본은 B**: 노트북의 Claude가 B를 `codex exec`로 GPT에게 넘기고, 결과를 검토해 PR을 만든다. A는 Codex를 쓸 수 없을 때만 쓴다. 한 번에 한 배치씩 보낸다.
 
 ## A. 채팅용 (ChatGPT, 저장소 접근 없음)
 
