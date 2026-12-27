@@ -420,7 +420,7 @@ async function answerOne(page, pickCorrect) {
       await page.click('#pk [data-v="ctx"]');
       await page.click("#pstart");
       await page.waitForSelector(".q-card");
-      assert.match(await page.textContent(".q-instr"), /말을 고르세요/);
+      assert.match(await page.textContent(".q-instr"), /말을 고르세요|밑줄 친 말/);
       assert.strictEqual(await page.locator(".choice").count(), 4);
       await page.locator(".choice").first().click();
       const pill = await page.innerHTML("#feedback .pill");
@@ -433,10 +433,68 @@ async function answerOne(page, pickCorrect) {
       // 이유가 문항 해설에 있으면 고른 답 상자에 그 말이 나온다
       const n5 = require("../pwa/data/n5.json"), Core = require("../pwa/core.js");
       const chosen = await page.locator(".choice.wrong").count() ? await page.$eval(".choice.wrong", (b) => { const c = b.cloneNode(true); c.querySelectorAll("rt, .no").forEach((e) => e.remove()); return c.textContent.trim(); }) : "";
-      const item = chosen && n5.ctx.find((x) => fb.includes(x.ko));
+      const item = chosen && n5.ctx.flatMap((x) => [x, ...(x.alt || [])]).find((x) => fb.includes(x.ko));
       const want = item ? Core.splitExplanation(item.ex, item.c, item.a, item.c.findIndex((c) => Core.plain(c) === chosen)) : { mine: "" };
       if (want.mine) assert.ok((await page.textContent("#feedback .contrast")).includes(want.mine), "내가 고른 답의 이유");
       await noOverflow(page, "문맥 어휘 문제");
+    });
+
+    await step("유의어·문장 배열(★)·다른 문장: 화면에 맞게 나오고, 다시 만나면 문장이 바뀐다", async () => {
+      const Core = require("../pwa/core.js"), n5 = require("../pwa/data/n5.json");
+      const para = n5.ctx.find((x) => x.t === "para"), order = n5.grammar.find((x) => x.t === "order"), alt = n5.grammar.find((x) => x.alt);
+      // 오답 노트에 하나만 넣고 '다시 풀기'로 그 문항을 바로 연다. r은 지금까지 채점된 횟수
+      const open = async (id, kind, r) => {
+        await page.evaluate(([id, kind, r]) => {
+          const s = window.__app.state();
+          s.level = "n5"; s.wrong = { [id]: { n: 1, lv: "n5", k: kind } };
+          s.cards[id] = { i: 0, e: 2.5, n: 0, l: 1, d: "2026-01-01", s: "2026-01-01", p: 0, r };
+          localStorage.setItem("jlptpwa:v1", JSON.stringify(s));
+        }, [id, kind, r]);
+        await page.goto(BASE + "#/wrong");
+        await page.reload();
+        await page.click("#wrong-go");
+        await page.waitForSelector(".q-card .choice");
+      };
+      const bare = (sel) => page.$eval(sel, (b) => { const c = b.cloneNode(true); c.querySelectorAll("rt, .no").forEach((e) => e.remove()); return c.textContent.replace(/[\s　]/g, ""); });
+      const flat = (s) => Core.plain(s).replace(/[\s　]/g, "");
+      const pickText = async (text) => {
+        const n = await page.$$eval(".choice", (bs, t) => bs.findIndex((b) => { const c = b.cloneNode(true); c.querySelectorAll("rt, .no").forEach((e) => e.remove()); return c.textContent.replace(/[\s　]/g, "") === t; }), flat(text));
+        assert.ok(n >= 0, "선택지에 없음: " + text);
+        await page.locator(".choice").nth(n).click();
+        await page.waitForSelector("#feedback.ok");
+      };
+      const quit = async () => { await page.click("#next"); await page.waitForSelector(".result-score"); };
+
+      await open(Core.ctxId("n5", para), "ctx", 1);
+      assert.match(await page.textContent(".q-instr"), /밑줄 친 말/);
+      assert.strictEqual(await bare("#prompt u.target"), flat(para.q.match(/\[\[(.+?)\]\]/)[1]));
+      assert.ok(!/[\[\]{}|]/.test(await bare("#prompt")), "표기 기호가 보이면 안 됨");
+      await noOverflow(page, "유의어");
+      await pickText(para.c[para.a]);
+      await quit();
+
+      for (const r of [1, 2]) { // ★ 자리는 만날 때마다 옮겨 간다
+        await open(Core.grammarId("n5", order), "grammar", r);
+        const star = (order.k + r) % 4;
+        assert.deepStrictEqual(await page.$$eval("#prompt .slot", (e) => e.map((x) => x.classList.contains("star"))), [0, 1, 2, 3].map((i) => i === star));
+        await noOverflow(page, "문장 배열");
+        await pickText(order.s[star]);
+        assert.strictEqual(await bare("#prompt"), flat(Core.fullSentence("n5", order)), "답한 뒤에는 완성된 문장");
+        assert.ok((await page.textContent("#feedback .order-line")).includes("★"));
+        await quit();
+      }
+
+      const seen = [];
+      for (const r of [1, 2]) {
+        await open(Core.grammarId("n5", alt), "grammar", r);
+        const x = r % 2 ? alt.alt[0] : alt;
+        seen.push(await bare("#prompt"));
+        assert.ok(seen[seen.length - 1].includes(flat(x.q.split("＿＿").sort((a, b) => b.length - a.length)[0])));
+        await pickText(x.c[x.a]);
+        assert.ok((await page.textContent("#feedback")).includes(x.ko), "번역도 그 문장의 것");
+        await quit();
+      }
+      assert.notStrictEqual(seen[0], seen[1]);
     });
 
     // ---------- 청해 ----------

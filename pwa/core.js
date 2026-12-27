@@ -229,7 +229,7 @@
     return c;
   }
   // 응답 시간 → 난이도. 문제 종류마다 읽을 양이 달라 기준을 다르게 둔다(초).
-  var QUALITY_SECS = { vocab: [3, 10], grammar: [6, 20], ctx: [5, 15], reading: [15, 60] };
+  var QUALITY_SECS = { vocab: [3, 10], grammar: [6, 20], ctx: [5, 15], reading: [15, 60], order: [12, 45] };
   function qualityFromTime(kind, ms) {
     var t = QUALITY_SECS[kind] || QUALITY_SECS.vocab, s = ms / 1000;
     if (!(s > 0)) return "good";
@@ -318,22 +318,51 @@
     };
   }
 
-  function buildGrammarQuestion(level, g, rng) {
-    var order = shuffle([0, 1, 2, 3].slice(0, g.c.length), rng);
-    return {
-      id: grammarId(level, g), kind: "grammar", mode: "grammar", level: level,
-      prompt: g.q, promptLang: "ja", ruby: true,
-      choices: order.map(function (i) { return g.c[i]; }), choiceLang: "ja",
-      answer: order.indexOf(g.a),
-      point: g.p, ko: g.ko, ex: g.ex, item: g
-    };
+  // 문법·문맥 항목은 세 모양이다: 빈칸 채우기(t 없음), 문장 배열 ★(t: "order", 문법), 유의어(t: "para", 문맥).
+  // 같은 카드가 같은 문장으로만 돌아오면 문법이 아니라 문장을 외운다. 그래서 카드가 채점된 횟수(turn)에 따라
+  // 빈칸 문제는 다른 문장(alt)을, 배열 문제는 다른 ★ 자리를 낸다. 카드 id는 하나라 학습 기록은 그대로 이어진다.
+  function variantOf(g, turn) {
+    var all = [g].concat(g.alt || []);
+    return all[(turn || 0) % all.length];
+  }
+  // N5·N4는 어절을 띄어 쓰므로 조각도 띄어서 잇는다
+  function orderGap(level) { return level === "n5" || level === "n4" ? " " : ""; }
+  // 항목의 대표 문장을 완성해 보여 준다(단어장·검색). 답이 되는 부분은 open·close로 감싼다.
+  function fullSentence(level, g, open, close) {
+    open = open || ""; close = close || "";
+    if (g.t === "para") return g.q.replace("[[", open).replace("]]", close);
+    return g.q.replace("＿＿", open + (g.t === "order" ? g.s.join(orderGap(level)) : g.c[g.a]) + close);
+  }
+  function buildGrammarQuestion(level, g, rng, turn) {
+    turn = turn || 0;
+    var order = shuffle([0, 1, 2, 3], rng);
+    var q = { id: grammarId(level, g), kind: "grammar", mode: "grammar", level: level, promptLang: "ja", ruby: true, choiceLang: "ja", point: g.p, item: g, turn: turn };
+    if (g.t === "order") {
+      var star = (g.k + turn) % 4, gap = orderGap(level);
+      q.mode = "order"; q.parts = g.s; q.star = star; q.ko = g.ko; q.ex = g.ex;
+      q.prompt = g.q.replace("＿＿", [0, 1, 2, 3].map(function (i) { return i === star ? "★" : "＿＿"; }).join(" "));
+      q.full = g.q.replace("＿＿", g.s.join(gap));
+      q.choices = order.map(function (i) { return g.s[i]; });
+      q.answer = order.indexOf(star);
+      return q;
+    }
+    var x = variantOf(g, turn);
+    q.prompt = x.q; q.ko = x.ko; q.ex = x.ex;
+    q.choices = order.map(function (i) { return x.c[i]; });
+    q.answer = order.indexOf(x.a);
+    q.full = g.t === "para" ? x.q.replace("[[", "").replace("]]", "") : x.q.replace("＿＿", x.c[x.a]);
+    return q;
   }
 
   // 문맥 어휘(文脈規定): 문장의 빈칸에 맞는 단어를 고른다. 모양은 문법 문제와 같고 종류만 다르다.
-  function buildCtxQuestion(level, c, rng) {
-    var q = buildGrammarQuestion(level, c, rng);
-    q.id = ctxId(level, c); q.kind = "ctx"; q.mode = "ctx";
+  function buildCtxQuestion(level, c, rng, turn) {
+    var q = buildGrammarQuestion(level, c, rng, turn);
+    q.id = ctxId(level, c); q.kind = "ctx"; q.mode = c.t === "para" ? "para" : "ctx";
     return q;
+  }
+  // 틀린 문제를 바로 다시 낼 때: 같은 항목의 다음 문장으로
+  function nextVariant(q, rng) {
+    return (q.kind === "ctx" ? buildCtxQuestion : buildGrammarQuestion)(q.level, q.item, rng, (q.turn || 0) + 1);
   }
 
   function buildReadingQuestions(level, r, rng) {
@@ -452,8 +481,9 @@
   }
 
   function questionFor(level, data, entry, rng) {
-    if (entry.type === "grammar") return buildGrammarQuestion(level, entry.item, rng);
-    if (entry.type === "ctx") return buildCtxQuestion(level, entry.item, rng);
+    var turn = entry.card ? entry.card.r || 0 : 0;
+    if (entry.type === "grammar") return buildGrammarQuestion(level, entry.item, rng, turn);
+    if (entry.type === "ctx") return buildCtxQuestion(level, entry.item, rng, turn);
     return buildVocabQuestion(level, entry.item, data.vocab, pickVocabMode(entry.item, entry.card, rng), rng);
   }
 
@@ -497,6 +527,7 @@
   function buildMock(level, data, rng) {
     rng = rng || Math.random;
     var bp = MOCK[level], qs = [];
+    var anyTurn = function () { return Math.floor(rng() * 12); }; // 모의고사는 복습 횟수와 상관없이 아무 문장이나
     // 문맥 어휘 풀이 1회분의 2배 이상 쌓이면 문자·어휘의 1/3을 문맥 문제로 낸다 (실제 시험의 もんだい 구성에 가깝게)
     var ctxPool = data.ctx || [], nCtx = Math.round(bp.vocab / 3);
     if (ctxPool.length < nCtx * 2) nCtx = 0;
@@ -509,12 +540,12 @@
       qs.push(q);
     });
     shuffle(ctxPool, rng).slice(0, nCtx).forEach(function (x) {
-      var q = buildCtxQuestion(level, x, rng);
+      var q = buildCtxQuestion(level, x, rng, anyTurn());
       q.section = "vocab";
       qs.push(q);
     });
     shuffle(data.grammar, rng).slice(0, bp.grammar).forEach(function (g) {
-      var q = buildGrammarQuestion(level, g, rng);
+      var q = buildGrammarQuestion(level, g, rng, anyTurn());
       q.section = "grammar";
       qs.push(q);
     });
@@ -574,6 +605,7 @@
     gradeCard: gradeCard, qualityFromTime: qualityFromTime, isDue: isDue, isLeech: isLeech, cardStage: cardStage, LEECH: LEECH, REVIEW_CAP: REVIEW_CAP,
     pickVocabMode: pickVocabMode, forecast: forecast, leeches: leeches,
     vocabId: vocabId, grammarId: grammarId, readingQId: readingQId, ctxId: ctxId, isLevelCard: isLevelCard, buildCtxQuestion: buildCtxQuestion,
+    nextVariant: nextVariant, fullSentence: fullSentence,
     vocabModes: vocabModes, buildVocabQuestion: buildVocabQuestion,
     buildGrammarQuestion: buildGrammarQuestion, buildReadingQuestions: buildReadingQuestions,
     dailyQueue: dailyQueue, questionFor: questionFor,

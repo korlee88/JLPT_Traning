@@ -406,3 +406,9 @@ button.lline { cursor: pointer; }
 .feedback .mates { margin-top: 10px; font-size: 14px; line-height: 1.7; }
 .hero .streak { font-size: 13px; font-weight: 700; white-space: nowrap; }
 .hero .counts small { font-size: 15px; font-weight: 600; opacity: .85; }
+
+/* ---------- 유의어·문장 배열 문제 ---------- */
+.q-sentence u.target { text-decoration: none; border-bottom: 2px solid var(--primary); color: var(--primary); font-weight: 700; padding-bottom: 1px; }
+.blank.slot { min-width: 2.6em; }
+.blank.star { border-bottom-width: 3px; background: var(--primary-soft); border-radius: 6px 6px 0 0; }
+.order-line b { color: var(--primary); }

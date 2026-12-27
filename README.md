@@ -56,7 +56,7 @@ PowerShell에서 `C:\Users\ASUS\Desktop\AI\App\05.Persnal\260912_JLPT\JLPT_Trani
 | `data/` | 개인용 앱 데이터 (`data/<level>/`, 획순 `strokes.json`, 시험 일정 `levels.json`·`schedule.json`) |
 | `pwa/index.html` · `app.css` · `app.js` | 판매용 PWA 화면·라우팅·저장 |
 | `pwa/core.js` | PWA 순수 로직 (SRS, 문제 생성, 모의고사 채점) — 브라우저와 Node 양쪽에서 사용 |
-| `pwa/data/n5~n1.json` | PWA 급수별 오리지널 문항 (단어·문법·독해) |
+| `pwa/data/n5~n1.json` | PWA 급수별 오리지널 문항 (단어·문법·문맥·독해·청해, 둘째 문장·★ 배열·유의어 포함) |
 | `pwa/sw.js` · `manifest.webmanifest` · `icons/` | 오프라인 캐시, 설치 정보, 아이콘 |
 | `pwa/privacy.html` | 개인정보처리방침 초안 |
 | `test/smoke.js` · `validate-level.js` | 개인용 앱 브라우저 회귀 테스트 · 급수 데이터 검사 |

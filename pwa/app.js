@@ -5,7 +5,7 @@
   var syncAccount = window.StudySync;
   var KEY = "jlptpwa:v1";
   var RECOVERY_KEY = syncAccount.scope("jlptpwa:before-import");
-  var APP_VERSION = "1.5.0"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
+  var APP_VERSION = "1.6.0"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
   var LEVEL_INFO = {
     n5: "기초 · 히라가나·기본 단어와 문형",
     n4: "초급 · 일상 회화와 기본 문법",
@@ -17,7 +17,9 @@
   var KINDS = ["vocab", "ctx", "grammar", "reading", "listening"];
   var LTYPE_LABEL = { task: "과제 이해", point: "포인트 이해", gist: "개요 이해", utter: "발화 표현", resp: "즉시 응답" };
   function isFill(q) { return q.kind === "grammar" || q.kind === "ctx"; } // 빈칸 채우기 모양
-  var MODE_LABEL = { reading: "읽기", meaning: "뜻", reverse: "표기", grammar: "문법", reading_q: "독해" };
+  var MODE_LABEL = { reading: "읽기", meaning: "뜻", reverse: "표기", grammar: "문법", reading_q: "독해", para: "유의어", order: "문장 배열" };
+  // 이 항목을 몇 번째 만나는지 — 문장이 여러 벌인 항목은 만날 때마다 다른 문장을 낸다
+  function turnOf(id) { var c = S.cards[id], w = S.wrong[id]; return c ? c.r || 0 : w ? w.n : 0; }
 
   // ---------- 저장 ----------
   function freshState() {
@@ -323,7 +325,7 @@
     if (!opts.noSrs && (q.kind === "vocab" || isFill(q))) {
       var isNew = !S.cards[q.id];
       if (!isNew && C.isDue(S.cards[q.id], day)) d.rv[q.level] = (d.rv[q.level] || 0) + 1;
-      S.cards[q.id] = C.gradeCard(S.cards[q.id], correct, day, { id: q.id, quality: C.qualityFromTime(q.kind, opts.ms) });
+      S.cards[q.id] = C.gradeCard(S.cards[q.id], correct, day, { id: q.id, quality: C.qualityFromTime(q.mode === "order" ? "order" : q.kind, opts.ms) });
       if (isNew) d.nw[q.level] = (d.nw[q.level] || 0) + 1;
     }
     if (correct) {
@@ -578,8 +580,8 @@
     C.leeches(level, S.cards).forEach(function (id) { ids[id] = 1; });
     var qs = [];
     data.vocab.forEach(function (v) { if (ids[C.vocabId(level, v)]) qs.push(C.buildVocabQuestion(level, v, data.vocab, "meaning")); });
-    data.grammar.forEach(function (g) { if (ids[C.grammarId(level, g)]) qs.push(C.buildGrammarQuestion(level, g)); });
-    (data.ctx || []).forEach(function (x) { if (ids[C.ctxId(level, x)]) qs.push(C.buildCtxQuestion(level, x)); });
+    data.grammar.forEach(function (g) { if (ids[C.grammarId(level, g)]) qs.push(C.buildGrammarQuestion(level, g, null, turnOf(C.grammarId(level, g)))); });
+    (data.ctx || []).forEach(function (x) { if (ids[C.ctxId(level, x)]) qs.push(C.buildCtxQuestion(level, x, null, turnOf(C.ctxId(level, x)))); });
     runSession({ title: "약점 카드 집중", questions: C.shuffle(qs).slice(0, 20), requeueWrong: true, back: "#/home" });
   }
 
@@ -605,8 +607,8 @@
     var desc = { mix: "읽기·뜻·표기를 골고루 냅니다.", reading: "한자 단어를 보고 읽는 법을 고릅니다. 오답은 장음·촉음·탁점이 다른 형태라 꼼꼼히 봐야 합니다.",
       meaning: "일본어 단어를 보고 한국어 뜻을 고릅니다.", reverse: "한국어 뜻을 보고 맞는 일본어 단어를 고릅니다." };
     // 유형마다 무엇부터 봐야 하는지. 단어는 형식별 안내(mode-desc)가 그 역할을 한다
-    var tips = { vocab: "", ctx: "푸는 순서: ① 빈칸 앞뒤에서 단서가 되는 말을 찾고 ② 보기의 뜻을 하나씩 넣어 보세요.",
-      grammar: "푸는 순서: ① 빈칸 바로 앞의 활용형에 붙을 수 있는 것만 남기고 ② 그중 문장의 뜻에 맞는 것을 고르세요.",
+    var tips = { vocab: "", ctx: "푸는 순서: ① 빈칸이나 밑줄 앞뒤에서 단서가 되는 말을 찾고 ② 보기의 뜻을 하나씩 넣어 보세요.",
+      grammar: "푸는 순서: ① 빈칸 바로 앞의 활용형에 붙을 수 있는 것만 남기고 ② 그중 문장의 뜻에 맞는 것을 고르세요. 문장 배열(★)은 서로 꼭 붙는 두 조각부터 이으면 쉽습니다.",
       reading: "푸는 순서: ① 질문을 먼저 읽고 ② 지문에서 근거가 되는 문장을 찾은 뒤 ③ 보기와 비교하세요." };
     function sync() {
       document.getElementById("mode-wrap").hidden = p.kind !== "vocab";
@@ -652,17 +654,18 @@
     if (p.kind === "vocab") {
       var src = p.mode === "reading" ? data.vocab.filter(function (v) { return C.hasKanji(v[0]); }) : data.vocab;
       var pool = focus ? weakFirst(src, function (v) { return C.vocabId(level, v); }) : C.shuffle(src);
-      pool.slice(0, p.count).forEach(function (v) {
+      pool.slice(0, p.count).forEach(function (v, i) {
         var modes = C.vocabModes(v);
-        var mode = p.mode === "mix" ? C.pickVocabMode(v, S.cards[C.vocabId(level, v)]) : (modes.indexOf(p.mode) >= 0 ? p.mode : "meaning");
+        // '섞어서'는 이름대로 돌아가며 낸다. 복습 단계로 고르면 기록이 없는 사람에게는 뜻 문제만 나왔다
+        var mode = p.mode === "mix" ? modes[i % modes.length] : (modes.indexOf(p.mode) >= 0 ? p.mode : "meaning");
         qs.push(C.buildVocabQuestion(level, v, data.vocab, mode));
       });
     } else if (p.kind === "ctx") {
       var cpool = focus ? weakFirst(data.ctx || [], function (x) { return C.ctxId(level, x); }) : C.shuffle(data.ctx || []);
-      cpool.slice(0, p.count).forEach(function (x) { qs.push(C.buildCtxQuestion(level, x)); });
+      cpool.slice(0, p.count).forEach(function (x) { qs.push(C.buildCtxQuestion(level, x, null, turnOf(C.ctxId(level, x)))); });
     } else if (p.kind === "grammar") {
       var gpool = focus ? weakFirst(data.grammar, function (g) { return C.grammarId(level, g); }) : C.shuffle(data.grammar);
-      gpool.slice(0, p.count).forEach(function (g) { qs.push(C.buildGrammarQuestion(level, g)); });
+      gpool.slice(0, p.count).forEach(function (g) { qs.push(C.buildGrammarQuestion(level, g, null, turnOf(C.grammarId(level, g)))); });
     } else if (p.kind === "listening") {
       var lpool = focus ? weakFirst(data.listening || [], function (x) { return C.listeningId(level, x); }) : C.shuffle(data.listening || []);
       lpool.slice(0, p.count).forEach(function (x) { qs.push(C.buildListeningQuestion(level, x)); });
@@ -688,6 +691,8 @@
       if (q.mode === "meaning") return "뜻으로 알맞은 것을 고르세요.";
       return "뜻에 맞는 일본어를 고르세요.";
     }
+    if (q.mode === "order") return "네 조각을 이어 문장을 완성할 때, ★ 자리에 오는 것을 고르세요.";
+    if (q.mode === "para") return "밑줄 친 말과 뜻이 가장 가까운 것을 고르세요.";
     if (q.kind === "grammar") return "＿＿에 들어갈 가장 알맞은 것을 고르세요.";
     if (q.kind === "ctx") return "＿＿에 들어갈 가장 알맞은 말을 고르세요.";
     // 청해는 유형마다 '무엇을 들어야 하는지'가 다르다 — 그것을 먼저 알려 주는 것이 강의의 절반이다
@@ -706,10 +711,21 @@
     })[q.mode] || "알맞은 것을 고르세요.";
     return "글을 읽고 질문에 답하세요.";
   }
+  function underlined(s) { return ruby(s).replace("[[", '<u class="target">').replace("]]", "</u>"); }
   function promptHtml(q, answered, revealed) {
     if (q.kind === "listening") return listenPromptHtml(q, answered, revealed);
     if (q.kind === "vocab") {
       return '<div class="q-word ' + (q.promptLang === "ko" ? "ko" : "") + '" lang="' + q.promptLang + '">' + h(q.prompt) + "</div>";
+    }
+    if (q.mode === "para") return '<p class="q-sentence" lang="ja">' + underlined(q.prompt) + "</p>";
+    if (q.mode === "order") {
+      // 빈칸 네 개(하나는 ★). 답한 뒤에는 조각을 제자리에 넣어 완성된 문장으로 보여 준다
+      var at = q.item ? q.item.q.split("＿＿") : q.around;
+      return '<p class="q-sentence" lang="ja">' + ruby(at[0]) + q.parts.map(function (s, i) {
+        var star = i === q.star;
+        return '<span class="blank slot' + (star ? " star" : "") + '"' + (answered ? "" : ' aria-label="' + (star ? "별표 빈칸" : "빈칸") + '"') + ">" +
+          (answered ? ruby(s) : star ? "★" : "　") + "</span>";
+      }).join(" ") + ruby(at[1] || "") + "</p>";
     }
     if (isFill(q)) {
       var fill = answered ? '<span class="blank">' + ruby(q.choices[q.answer]) + "</span>" : '<span class="blank" aria-label="빈칸">　</span>';
@@ -736,7 +752,7 @@
   }
   function speechFor(q) {
     if (q.kind === "vocab") return q.reveal.reading;
-    if (isFill(q)) return C.kanaOf(q.prompt.replace("＿＿", q.choices[q.answer]));
+    if (isFill(q)) return C.kanaOf(q.full || q.prompt.replace("＿＿", q.choices[q.answer])); // full이 없는 것은 1.5 이전에 저장한 모의고사
     return ""; // 독해는 글이 길고, 청해는 아래 플레이어로 다시 듣는다
   }
 
@@ -891,6 +907,9 @@
   function wordLine(v) { return '<span lang="ja">' + h(v[0]) + (v[0] !== v[1] ? "（" + h(v[1]) + "）" : "") + "</span> = " + h(v[2]); }
   // 문법·문맥 해설: 왜 정답인가 → 내가 고른 답은 왜 아닌가 → 다른 보기
   function fillExplain(q, picked) {
+    // 배열 문제의 해설은 조각을 잇는 순서대로 쓰여 있다 — 나누지 않고 완성된 순서와 함께 보여 준다
+    if (q.mode === "order") return '<p class="ex order-line" lang="ja">' + q.parts.map(function (s, i) { return i === q.star ? "<b>★ " + ruby(s) + "</b>" : ruby(s); }).join(" → ") + "</p>" +
+      '<p class="ex"><span class="tag">순서를 정하는 단서</span>' + h(q.ex) + "</p>";
     var x = C.splitExplanation(q.ex, q.choices, q.answer, picked);
     var mine = x.mine ? contrastBox(h(x.mine).split(h(x.hit)).join("<b>" + h(x.hit) + "</b>")) : pickedContrast(q, picked);
     return '<p class="ex"><span class="tag">왜 정답일까요</span>' + h(x.why) + "</p>" + mine +
@@ -905,7 +924,7 @@
     var data = levelData[q.level];
     if (q.kind !== "vocab" || !data || !data.ctx) return "";
     var w = q.item[0];
-    var c = data.ctx.filter(function (x) { return C.plain(x.p) === w; })[0];
+    var c = data.ctx.filter(function (x) { return !x.t && C.plain(x.p) === w; })[0];
     if (!c) return "";
     return '<div class="example"><span class="tag">예문</span><span lang="ja">' + ruby(c.q.replace("＿＿", "<<" + c.c[c.a] + ">>")).replace("&lt;&lt;", "<b>").replace("&gt;&gt;", "</b>") +
       '</span><div class="small muted">' + h(c.ko) + "</div></div>";
@@ -1061,7 +1080,7 @@
         '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '"><i style="width:' + (done * 100 / total) + '%"></i></div>' +
         '<span class="count">' + Math.min(idx + 1, qs.length) + " / " + qs.length + "</span></div>" +
         '<div class="q-card"><div class="q-meta"><span class="pill primary">' + C.LEVEL_LABEL[q.level] + "</span>" +
-          '<span class="pill">' + KIND_LABEL[q.kind] + (q.kind === "vocab" ? " · " + MODE_LABEL[q.mode] : q.kind === "listening" ? " · " + LTYPE_LABEL[q.mode] : "") + "</span>" +
+          '<span class="pill">' + KIND_LABEL[q.kind] + (q.kind === "vocab" || q.mode === "para" || q.mode === "order" ? " · " + MODE_LABEL[q.mode] : q.kind === "listening" ? " · " + LTYPE_LABEL[q.mode] : "") + "</span>" +
           (q.retry ? '<span class="pill accent">다시</span>' : "") + "</div>" +
           '<p class="q-instr">' + instrFor(q) + "</p>" + '<div id="prompt">' + (q.kind === "listening" ? "" : promptHtml(q, false)) + "</div>" +
           '<div class="choices" id="choices"></div>' +
@@ -1099,7 +1118,7 @@
       // 틀린 단어·문법은 세션 끝에 한 번 더 (오늘의 학습)
       if (!correct && opt.requeueWrong && q.kind !== "reading" && q.kind !== "listening" && !requeued[q.id]) {
         requeued[q.id] = 1;
-        var again = reshuffled(q);
+        var again = askAgain(q);
         again.retry = true;
         qs.push(again);
       }
@@ -1113,6 +1132,8 @@
         if (over > 0) window.scrollBy({ top: over, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       });
     }
+    // 문법·문맥은 같은 항목의 다른 문장으로 다시 낸다 — 방금 본 답을 외워서 맞히지 않게
+    function askAgain(q) { return isFill(q) && q.item ? C.nextVariant(q) : reshuffled(q); }
     function reshuffled(q) {
       // 같은 문제를 그대로 다시 내면 위치로 외운다 — 선택지 순서를 다시 섞는다
       var order = C.shuffle(q.choices.map(function (_, i) { return i; }));
@@ -1149,7 +1170,7 @@
           '<a class="btn block secondary" href="' + opt.back + '">돌아가기</a></div>';
       var rw = document.getElementById("retry-wrong");
       if (rw) rw.addEventListener("click", function () {
-        var again = wrongs.map(function (r) { var c = reshuffled(r.q); c.retry = false; return c; });
+        var again = wrongs.map(function (r) { var c = askAgain(r.q); c.retry = false; return c; });
         runSession({ title: "틀린 문제 다시 풀기", questions: again, back: opt.back });
       });
     }
@@ -1177,6 +1198,12 @@
     if (q.kind === "vocab") {
       head = '<span lang="ja">' + h(q.reveal.word) + "</span>";
       ans = '<span lang="ja">' + h(q.reveal.reading) + "</span> · " + h(q.reveal.meaning);
+    } else if (q.mode === "para") {
+      head = '<span lang="ja">' + underlined(q.prompt) + "</span>";
+      ans = '<span lang="ja">≒ ' + ruby(q.choices[q.answer]) + "</span> · " + h(q.ko);
+    } else if (q.mode === "order") {
+      head = '<span lang="ja">' + ruby(q.full) + "</span>";
+      ans = '<span lang="ja">★ ' + ruby(q.choices[q.answer]) + "</span> · " + h(q.ko);
     } else if (isFill(q)) {
       head = '<span lang="ja">' + ruby(q.prompt.replace("＿＿", "【" + q.choices[q.answer] + "】")) + "</span>";
       ans = h(q.ko);
@@ -1231,7 +1258,7 @@
       function idOf(x) { return p.kind === "vocab" ? C.vocabId(level, x) : C.grammarId(level, x); }
       function hay(x) {
         return (p.kind === "vocab" ? x[0] + " " + x[1] + " " + x[2]
-          : C.plain(x.p) + " " + C.kanaOf(x.p) + " " + C.plain(x.q.replace("＿＿", x.c[x.a])) + " " + x.ko).toLowerCase();
+          : C.plain(x.p) + " " + C.kanaOf(x.p) + " " + C.plain(C.fullSentence(level, x)) + " " + x.ko).toLowerCase();
       }
       function stDot(id) {
         var st = C.cardStage(S.cards[id]), w = !!S.wrong[id];
@@ -1246,7 +1273,7 @@
           '<span class="wr-mean">' + h(v[2]) + "</span>" + stDot(C.vocabId(level, v)) + "</" + tag + ">";
       }
       function grammarRow(g) {
-        var filled = ruby(g.q.replace("＿＿", "<<" + g.c[g.a] + ">>")).replace("&lt;&lt;", "<b>").replace("&gt;&gt;", "</b>");
+        var filled = ruby(C.fullSentence(level, g, "<<", ">>")).replace("&lt;&lt;", "<b>").replace("&gt;&gt;", "</b>");
         return '<details class="gram-row"><summary><span class="wr-word" lang="ja">' + ruby(g.p) + "</span>" + stDot(C.grammarId(level, g)) + "</summary>" +
           '<p class="gr-ex" lang="ja">' + filled + '</p><p class="small muted">' + h(g.ko) + '</p><p class="small">' + h(g.ex) + "</p></details>";
       }
@@ -1282,7 +1309,7 @@
       document.getElementById("lgo").addEventListener("click", function () {
         var pick = C.shuffle(items).slice(0, LIST_DRILL);
         var qs = pick.map(function (x) {
-          if (p.kind !== "vocab") return C.buildGrammarQuestion(level, x);
+          if (p.kind !== "vocab") return C.buildGrammarQuestion(level, x, null, turnOf(C.grammarId(level, x)));
           return C.buildVocabQuestion(level, x, data.vocab, C.pickVocabMode(x, S.cards[C.vocabId(level, x)]));
         });
         runSession({ title: "단어장 연습", questions: qs, requeueWrong: true, back: "#/list" });
@@ -1354,8 +1381,8 @@
       if (byV[id]) {
         var v = byV[id], modes = C.vocabModes(v);
         q = C.buildVocabQuestion(level, v, data.vocab, modes[Math.floor(Math.random() * modes.length)]);
-      } else if (byGid[id]) q = C.buildGrammarQuestion(level, byGid[id]);
-      else if (byC[id]) q = C.buildCtxQuestion(level, byC[id]);
+      } else if (byGid[id]) q = C.buildGrammarQuestion(level, byGid[id], null, turnOf(id));
+      else if (byC[id]) q = C.buildCtxQuestion(level, byC[id], null, turnOf(id));
       else if (byRid[id]) q = C.buildReadingQuestions(level, byRid[id][0])[byRid[id][1]];
       else if (byL[id]) q = C.buildListeningQuestion(level, byL[id]);
       if (!q) { delete S.wrong[id]; return; } // 데이터에서 사라진 문항
@@ -1432,6 +1459,7 @@
       (L.t !== "resp" || L.s.length === 1) &&
       Array.isArray(q.ck) && q.ck.length === q.choices.length && q.ck.every(function (c) { return typeof c === "string"; });
   }
+  function strs(a, n) { return Array.isArray(a) && a.length === n && a.every(function (s) { return typeof s === "string"; }); }
   function loadSavedMock() {
     try {
       var m = JSON.parse(localStorage.getItem(MOCK_KEY));
@@ -1441,7 +1469,8 @@
         return isObj(q) && SEC_LABEL[q.section] && KIND_LABEL[q.kind] && typeof q.prompt === "string" && typeof q.id === "string" &&
           Array.isArray(q.choices) && q.choices.length >= 2 && q.choices.every(function (c) { return typeof c === "string"; }) &&
           q.answer >= 0 && q.answer < q.choices.length && (q.kind !== "reading" || isObj(q.passage)) && (q.kind !== "vocab" || isObj(q.reveal)) &&
-          (q.kind !== "listening" || validLis(q));
+          (q.kind !== "listening" || validLis(q)) &&
+          (q.mode !== "order" || strs(q.parts, 4) && strs(q.around, 2) && typeof q.full === "string" && q.star >= 0 && q.star < 4);
       });
       if (!ok) return null;
       return {
@@ -1457,6 +1486,7 @@
   function slimQuestion(q) {
     var o = {};
     Object.keys(q).forEach(function (k) { o[k] = q[k]; });
+    if (q.mode === "order") o.around = q.around || q.item.q.split("＿＿");
     if (q.kind !== "vocab") delete o.item;
     if (q.passage) o.passage = { title: q.passage.title, text: q.passage.text, ko: q.passage.ko };
     return o;
@@ -1503,8 +1533,13 @@
     });
   };
   var mockPersist = null; // 푸는 중인 모의고사를 저장하는 함수 (앱이 뒤로 가거나 닫힐 때 부른다)
+  var mockPause = null; // 앱이 뒤로 간 동안 시험 시계를 멈추는 함수
   function flushMock() { if (mockPersist) mockPersist(); }
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flushMock(); });
+  document.addEventListener("visibilitychange", function () {
+    var hidden = document.visibilityState === "hidden";
+    if (hidden) flushMock();
+    if (mockPause) mockPause(hidden);
+  });
   window.addEventListener("pagehide", flushMock);
   function startMock(mock, saved) {
     var qs = mock.questions, idx = saved ? saved.idx : 0, flags = saved ? saved.flags : {};
@@ -1512,20 +1547,31 @@
     // 남은 시간은 앱이 열려 있는 동안만 줄어든다: 기기가 앱을 종료한 시간까지 깎으면 이어 풀기가 의미 없다
     var endAt = Date.now() + (saved ? saved.remaining * 1000 : mock.minutes * 60000);
     var spentBefore = saved ? saved.elapsed : 0, resumedAt = Date.now();
-    var slim = qs.map(slimQuestion);
+    var slim = qs.map(slimQuestion), saveWarned = false;
     setSession(true);
     leaveGuard = function () {
       if (!confirm("모의고사를 그만둘까요? 지금까지의 답안은 지워지고 채점되지 않습니다.")) return false;
-      mockPersist = null; clearSavedMock(); return true;
+      mockPersist = mockPause = null; clearSavedMock(); return true;
     };
     function qnavLabel(i) { return (i + 1) + "번" + (answers[i] >= 0 ? " 답함" : " 안 풂") + (flags[i] ? " · 나중에 보기" : ""); }
-    function remaining() { return Math.max(0, Math.round((endAt - Date.now()) / 1000)); }
-    function elapsed() { return spentBefore + Math.round((Date.now() - resumedAt) / 1000); }
+    // 앱을 종료했을 때뿐 아니라 뒤로 보내 둔 동안에도 시간이 가지 않아야 한다(전화 한 통에 시험이 끝나지 않게)
+    var hiddenAt = 0;
+    function clock() { return hiddenAt || Date.now(); }
+    mockPause = function (hidden) {
+      if (hidden) { hiddenAt = hiddenAt || Date.now(); return; }
+      if (!hiddenAt) return;
+      var away = Date.now() - hiddenAt;
+      endAt += away; resumedAt += away; hiddenAt = 0;
+    };
+    function remaining() { return Math.max(0, Math.round((endAt - clock()) / 1000)); }
+    function elapsed() { return spentBefore + Math.round((clock() - resumedAt) / 1000); }
     mockPersist = function () {
       try {
         localStorage.setItem(MOCK_KEY, JSON.stringify({ v: 1, level: mock.level, minutes: mock.minutes, questions: slim,
           answers: answers, flags: flags, idx: idx, remaining: remaining(), elapsed: elapsed() }));
-      } catch (e) { /* 저장 공간이 없으면 이어 풀기만 못 한다 — 시험은 계속 */ }
+      } catch (e) { // 시험은 계속하되, 이어 풀 수 있다고 믿고 닫지 않게 한 번 알린다
+        if (!saveWarned) { saveWarned = true; toast("저장 공간이 부족해 답안을 저장하지 못했습니다. 끝까지 풀고 제출해 주세요."); }
+      }
     };
     var heard = {}, shownText = {}; // 청해: 이미 한 번 들려준 문제, '글로 보기'를 누른 문제
     function draw() {
@@ -1594,7 +1640,7 @@
       stopTimers();
       stopSpeech();
       leaveGuard = null;
-      mockPersist = null;
+      mockPersist = mockPause = null;
       clearSavedMock();
       setSession(false);
       var sc = C.scoreMock(qs, answers);

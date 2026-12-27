@@ -150,7 +150,7 @@ t("문법·독해: 섞어도 정답이 따라간다", () => {
     const rng = C.rngFrom(3);
     for (const g of d.grammar) {
       const q = C.buildGrammarQuestion(l, g, rng);
-      assert.strictEqual(q.choices[q.answer], g.c[g.a], `${l} ${g.id}`);
+      assert.strictEqual(q.choices[q.answer], g.t === "order" ? g.s[g.k] : g.c[g.a], `${l} ${g.id}`);
     }
     for (const r of d.reading) C.buildReadingQuestions(l, r, rng).forEach((q, qi) => {
       assert.strictEqual(q.choices[q.answer], r.qs[qi].c[r.qs[qi].a], `${l} ${r.id}`);
@@ -295,7 +295,7 @@ t("해설 나누기: 내가 고른 답의 이유를 꺼내고, 잃어버리는 �
   assert.strictEqual(C.splitExplanation("버티므로 持つ다. もがく는 버둥거리다.", ["持った", "もがいた"], 0, 1).hit, "もがく", "활용형은 어간으로 찾는다");
   assert.strictEqual(C.splitExplanation("で가 맞다. からでは 안 된다.", ["で", "から"], 0, 1).mine, "", "다른 말의 일부는 근거로 삼지 않는다");
   const cover = {};
-  for (const [l, d] of levels) for (const k of ["grammar", "ctx"]) for (const g of d[k]) {
+  for (const [l, d] of levels) for (const k of ["grammar", "ctx"]) for (const g of d[k].filter((g) => g.t !== "order").flatMap((g) => [g].concat((g.alt || []).map((a) => Object.assign({ id: g.id + " alt" }, a))))) {
     const len = (s) => s.replace(/\s/g, "").length;
     g.c.forEach((_, i) => {
       const r = C.splitExplanation(g.ex, g.c, g.a, i);
@@ -308,10 +308,33 @@ t("해설 나누기: 내가 고른 답의 이유를 꺼내고, 잃어버리는 �
 });
 
 t("해설의 한국어 조사 자리에 일본어 は가 섞이지 않는다 (くせには 비난 → くせに는)", () => {
-  for (const [l, d] of levels) for (const g of d.grammar.concat(d.ctx)) {
+  for (const [l, d] of levels) for (const g of d.grammar.concat(d.ctx).flatMap((g) => [g].concat((g.alt || []).map((a) => Object.assign({ id: g.id + " alt" }, a))))) {
     const m = g.ex.replace(/「[^」]*」/g, "").match(/[぀-ヿ一-鿿]+は(?= +[가-힣])/);
     assert.ok(!m, `${l} ${g.id}: ${m && m[0]}`);
   }
+});
+
+t("문장 바꿔 내기: 같은 카드를 다시 만나면 다른 문장이 나오고, 카드 id와 정답은 맞는다", () => {
+  const g = { id: "x", p: "p", q: "A＿＿。", c: ["1", "2", "3", "4"], a: 0, ko: "가", ex: "나", alt: [{ q: "B＿＿。", c: ["5", "6", "7", "8"], a: 2, ko: "다", ex: "라" }] };
+  const at = (r) => C.questionFor("n3", {}, { type: "grammar", item: g, card: r === undefined ? undefined : { r } }, C.rngFrom(3));
+  assert.deepStrictEqual([undefined, 1, 2, 3].map((r) => at(r).prompt), ["A＿＿。", "B＿＿。", "A＿＿。", "B＿＿。"]);
+  const b = at(1);
+  assert.deepStrictEqual([b.id, b.choices[b.answer], b.ko, b.ex, b.full], ["g:n3:x", "7", "다", "라", "B7。"]);
+  assert.strictEqual(C.nextVariant(b).prompt, "A＿＿。", "틀린 문제는 다른 문장으로 다시");
+  const c = C.buildCtxQuestion("n3", g, null, 1);
+  assert.deepStrictEqual([c.id, c.kind, C.nextVariant(c).kind], ["c:n3:x", "ctx", "ctx"]);
+});
+
+t("문장 배열(★)·유의어: 정답이 ★ 자리의 조각이고, 다시 만나면 ★ 자리가 바뀐다", () => {
+  const o = { id: "o", t: "order", p: "p", q: "는＿＿。", s: ["a", "b", "c", "d"], k: 1, ko: "가", ex: "나" };
+  for (let r = 0; r < 4; r++) {
+    const q = C.buildGrammarQuestion("n4", o, C.rngFrom(r + 1), r);
+    assert.strictEqual(q.choices[q.answer], o.s[(1 + r) % 4]);
+    assert.strictEqual(q.prompt.replace("는", "").replace("。", "").split(" ").indexOf("★"), (1 + r) % 4);
+    assert.deepStrictEqual([q.mode, q.full], ["order", "는a b c d。"]);
+  }
+  const p = C.buildCtxQuestion("n3", { id: "p", t: "para", p: "x", q: "あ[[い]]う", c: ["1", "2", "3", "4"], a: 3, ko: "가", ex: "나" });
+  assert.deepStrictEqual([p.mode, p.full, p.choices[p.answer]], ["para", "あいう", "4"]);
 });
 
 t("읽기 대비: 한 군데만 다르면 어디가 왜 다른지 말한다", () => {

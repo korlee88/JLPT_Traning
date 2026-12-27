@@ -14,6 +14,10 @@ function check(level) {
   const errs = [];
   const err = (m) => errs.push(`${level}: ${m}`);
   if (d.level !== level) err(`level 필드가 ${d.level}`);
+  // 인코딩이 깨지면 글자가 ???? 로 바뀐다 — 형식은 멀쩡해서 다른 검사에 안 걸린다
+  for (const [k, list] of Object.entries(d)) if (Array.isArray(list)) list.forEach((x) => {
+    if (/\?\?|\uFFFD|[\u0400-\u04FF]/.test(JSON.stringify(x))) err(`${k} ${x.id || x[0]}: 깨진 글자`);
+  });
 
   function rubyOk(s, where) {
     const open = (s.match(/\{/g) || []).length, close = (s.match(/\}/g) || []).length;
@@ -51,31 +55,53 @@ function check(level) {
     (c || []).forEach((x, k) => rubyOk(x, `${where} 선택지${k + 1}`));
   }
 
+  // 문법·문맥 공통: 한 항목이 가진 문장마다(대표 문장 + alt) 같은 기준으로 본다. 유의어는 [[밑줄]], 배열은 조각 s와 ★ 자리 k.
+  const norm = (s) => Core.plain(s).replace(/[\s　。、！？「」＿★\[\]]/g, "");
+  const seenQ = new Map();
+  function sentence(q, ko, w) {
+    if (!ko || /[぀-ヿ]/.test(ko)) err(`${w}: 번역(ko) 없음/일본어 섞임`);
+    rubyOk(q.replace(/\[\[|\]\]/g, ""), w);
+    const k = norm(q);
+    if (seenQ.has(k)) err(`${w}: ${seenQ.get(k)}와 같은 문장`);
+    seenQ.set(k, w);
+  }
+  function fillItem(g, w, minEx) {
+    if (g.t === "order") {
+      if ((g.q.match(/＿＿/g) || []).length !== 1) err(`${w}: 빈칸(＿＿)은 정확히 1개`);
+      if (!Array.isArray(g.s) || g.s.length !== 4 || new Set(g.s.map(Core.plain)).size !== 4) return err(`${w}: 조각 s는 서로 다른 4개`);
+      if (!Number.isInteger(g.k) || g.k < 0 || g.k > 3) err(`${w}: ★ 자리 k는 0~3`);
+      if (g.alt) err(`${w}: 배열 문제는 alt 대신 ★ 자리를 바꿔 낸다`);
+      if (!g.ex || g.ex.length < 40) err(`${w}: 해설이 너무 짧음`);
+      return sentence(Core.fullSentence(level, g), g.ko, w);
+    }
+    if (g.alt && (!Array.isArray(g.alt) || !g.alt.length)) return err(`${w}: alt는 비지 않은 배열`);
+    [g].concat(g.alt || []).forEach((x, i) => {
+      const at = i ? `${w} alt${i}` : w, mark = g.t === "para" ? /\[\[[^\[\]]+\]\]/g : /＿＿/g;
+      if ((x.q.match(mark) || []).length !== 1) err(`${at}: ${g.t === "para" ? "밑줄 [[ ]]" : "빈칸(＿＿)"}은 정확히 1개`);
+      sentence(x.q, x.ko, at);
+      choiceSet(x.c, x.a, at, i ? 40 : minEx, x.ex);
+    });
+  }
+
   const gids = new Set();
   (d.grammar || []).forEach((g, i) => {
     const w = `grammar[${i}] ${g.id}`;
     if (!g.id || gids.has(g.id)) err(`${w}: id 없음/중복`);
     gids.add(g.id);
     if (!g.p) err(`${w}: 문법 항목명(p) 없음`);
-    if ((g.q.match(/＿＿/g) || []).length !== 1) err(`${w}: 빈칸(＿＿)은 정확히 1개`);
-    if (!g.ko || /[぀-ヿ]/.test(g.ko)) err(`${w}: 번역(ko) 없음/일본어 섞임`);
-    rubyOk(g.q, w);
-    choiceSet(g.c, g.a, w, 40, g.ex);
+    if (g.t && g.t !== "order") err(`${w}: 문법의 t는 order만`);
+    fillItem(g, w, 40);
   });
 
   // 문맥 어휘(文脈規定): 문법과 같은 모양. p는 정답 단어(사전형), 오답 3개도 같은 품사의 실제 단어여야 한다.
-  const cids = new Set(), cq = new Set();
+  const cids = new Set();
   (d.ctx || []).forEach((g, i) => {
     const w = `ctx[${i}] ${g.id}`;
     if (!g.id || cids.has(g.id)) err(`${w}: id 없음/중복`);
     cids.add(g.id);
     if (!g.p) err(`${w}: 정답 단어(p) 없음`);
-    if (cq.has(g.q)) err(`${w}: 같은 문장 중복`);
-    cq.add(g.q);
-    if ((g.q.match(/＿＿/g) || []).length !== 1) err(`${w}: 빈칸(＿＿)은 정확히 1개`);
-    if (!g.ko || /[぀-ヿ]/.test(g.ko)) err(`${w}: 번역(ko) 없음/일본어 섞임`);
-    rubyOk(g.q, w);
-    choiceSet(g.c, g.a, w, 30, g.ex);
+    if (g.t && g.t !== "para") err(`${w}: 문맥의 t는 para만`);
+    fillItem(g, w, 30);
   });
 
   const rids = new Set();
