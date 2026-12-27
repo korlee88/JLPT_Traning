@@ -10,7 +10,7 @@
 ## 2. 브랜치와 배포 (중요)
 
 - **배포는 `main`에 push될 때만 일어난다** (`.github/workflows/deploy-pages.yml`, `branches: [main]`).
-- GitHub의 기본 브랜치는 현재 `claude/wonderful-goldberg-4fvr9x`로 잡혀 있다. 그래서 여기에 커밋하면 **저장은 되지만 사이트에는 반영되지 않는다.** 2026-12-16 GPT 커밋(한자 61개)이 바로 이 상태로 남아 있었다.
+- **작업은 항상 `main`에서 시작한다.** GitHub의 기본 브랜치가 옛 코드인 `claude/wonderful-goldberg-4fvr9x`(PWA 없음)로 잡혀 있을 수 있다. 2026-12-27에 `main`으로 바꾸기로 했고, 사용자가 GitHub 설정에서 눌러야 한다. 새로 복제했으면 `git checkout main`부터 한다. `main`이 아닌 브랜치에 커밋하면 **저장은 되지만 사이트에는 반영되지 않는다.**
 - 작업 순서: 작업 브랜치에 커밋 → `npm test` 통과 → `main`으로 PR → squash-merge → 작업 브랜치를 `main`에 다시 맞춘다(이때 diff가 비어 있어야 한다).
 - 배포 확인: 사이트 맨 아래 `build <SHA>`가 방금 병합된 커밋의 SHA와 같은지 본다.
 

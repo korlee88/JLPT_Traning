@@ -1,12 +1,12 @@
 # HANDOFF — 새 세션 시작용 요약
 
-마지막 갱신: 2026-12-25
+마지막 갱신: 2026-12-27
 
 **Claude와 GPT가 번갈아 작업한다.** 공통 규칙은 `AGENTS.md`, 직전 작업 메모는 맨 아래 §6에 있다. `CLAUDE.md`가 설계와 결정의 전체 기록이다. 이 파일은 **지금 어디까지 와 있는지**만 짧게 적는다. 새로 넘길 때마다 덮어쓰고, 쌓아 두지 않는다.
 
 ## 1. 지금 앱 구성
 
-**판매용 PWA는 `pwa/`에 따로 있다**(N5~N1, `feat/pwa-multilevel` → PR #91, 병합 전 — 병합하면 공개 배포). 아래 내용은 루트 개인용 앱 이야기다. PWA 설계는 `CLAUDE.md`의 '2026-12-24 판매용 PWA', 판매 준비와 확인 필요 목록은 `docs/SALES_CHECKLIST.md`, GPT 작업·검토 기록은 `docs/GPT_REVIEW.md`.
+**판매용 PWA는 `pwa/`에 따로 있다**(N5~N1, 1.5.0. 2026-12-25 PR #91로 `main`에 병합해 공개했다: https://korlee88.github.io/JLPT_Traning/pwa/ — `main`에 푸시하면 루트 앱과 함께 공개 배포된다). 아래 내용은 루트 개인용 앱 이야기다. PWA 설계는 `CLAUDE.md`의 '2026-12-24 판매용 PWA', 판매 준비와 확인 필요 목록은 `docs/SALES_CHECKLIST.md`, GPT 작업·검토 기록은 `docs/GPT_REVIEW.md`.
 
 탭은 6개다: **암기 노트 · 홈 · 쪽지 공부 · 한자 기초 · 모의고사 · 일정** (3개씩 두 줄). 주소 해시로 탭을 연다(`#quiz` 등). 해시가 없으면 홈이 열린다.
 
@@ -84,6 +84,12 @@
 
 작업을 마친 에이전트가 **맨 위에** 하나 추가하고, 가장 오래된 항목은 지워 **3개만** 남긴다. 형식은 `AGENTS.md` §4를 따른다.
 
+### 2026-12-27 · Claude · claude/default-branch-handoff
+- 한 일: PR #91을 '병합 전'으로 적은 문구와 `AGENTS.md`의 기본 브랜치 설명을 고쳤다. 문서만 바꿨다. 기본 브랜치를 `main`으로 바꾸려 했지만 작업 환경이 저장소 설정 변경을 막아(403) **아직 못 바꿨다**. 현재 기본 브랜치 `claude/wonderful-goldberg-4fvr9x`에만 있는 커밋은 0개라 바꿔도 잃는 것이 없다. 브랜치는 지우지 않는다.
+- 검증: `npm test`와 `npm run test:pwa` 통과. PR #91 병합 커밋의 Pages 워크플로는 성공. 공개 페이지는 작업 환경에서 접속이 막혀 직접 보지 못했다.
+- main 반영: 이 PR.
+- 다음 사람에게: 사용자가 GitHub Settings → General → Default branch에서 `main`으로 바꿨는지 확인한다. 운영 노트북의 DB 백업 여부와 디스크 여유는 아직 확인하지 못했다. N3 자료 작업은 사용자가 고르면 시작한다.
+
 ### 2026-12-25 (3) · Claude · merge/pwa-release → main
 - 한 일: 사용자 결정("공개되도 문제없는 교육용")으로 PR #91(PWA 1.5.0)을 main에 병합해 GitHub Pages `/JLPT_Traning/pwa/`로 공개했다. 충돌은 루트 PR #92와 겹친 `CLAUDE.md`·`HANDOFF.md`뿐이라 양쪽을 모두 살렸다. 운영 노트북 서버도 1.5.0 코드로 다시 켰다(관리자 권한으로 남아 있던 옛 서버 프로세스를 사용자 승인으로 종료).
 - 검증: 병합본에서 `npm test`(smoke 전체)와 `npm run test:pwa`(검사기·로직·E2E 24단계, 320px·오프라인·새 버전·외부 요청 0건) 통과. 공개 주소의 `sw.js`가 `ns-1.5.0`인지 배포 후 확인.
@@ -93,12 +99,5 @@
 ### 2026-12-25 (2) · Claude · claude/determined-turing-q8dbgn → feat/pwa-multilevel
 - 한 일: 1.5.0. 하단 탭과 겹치는 홈 버튼 등 중복을 뺐다. 해설을 `왜 정답일까요 → 내가 고른 답 → 다른 보기`로 나눴다. 문법 해설 66개에 빠진 오답 설명을 채우고, 조사 '는'이 `は`로 적힌 88곳을 고쳤다.
 - 검증: `npm run test:pwa`와 `npm test` 통과. 390px 화면을 직접 확인했다.
-- main 반영: 아직 안 함.
+- main 반영: PR #93(→ `feat/pwa-multilevel`) → PR #91로 반영됨.
 - 다음 사람에게: 문법·문맥 해설은 첫 문장에 정답 이유, 그 뒤에 오답 셋을 일본어 그대로 적고 왜 안 되는지 쓴다. 앱이 그 문장을 찾아 '내가 고른 답'에 보여 준다. 새로 쓴 해설도 원어민 검수는 받지 않았다.
-
-### 2026-12-25 · Claude · claude/determined-turing-q8dbgn → feat/pwa-multilevel
-- 한 일: GPT가 `save/n5-listening-20`에 둔 N5 청해 20문항(`l5-041`~`l5-060`)을 PWA 브랜치에 합쳤다(N5 청해 총 60개). 20개를 모두 읽고, 질문이 번역·정답과 반대였던 `l5-047`을 고쳤다(着ましたか → 着ませんでしたか). 문항 신고 기능(`🚩 문제 신고`, 서버 수집, `tools/reports.py`)을 넣었다. 버전 1.4.0. `docs/SALES_CHECKLIST.md`에서 청해, 동기화, 개인정보 수집 항목을 현재 상태로 고쳤다.
-- 검증: `npm run test:pwa`(e2e 24단계)와 `npm test` 통과. 임시 DB와 HTTPS 서버로 `test/pwa-sync.js`도 통과(신고 전송 포함).
-- main 반영: 아직 안 함(병합 대상은 PR #91 브랜치).
-- 다음 사람에게: 운영 PC에서 새 코드를 받아 `tools/start-local-sync.ps1`로 서버를 다시 켜야 신고가 모인다(`reports` 표는 켤 때 자동으로 생긴다). 업데이트 전에 `tools/reports.py`를 돌린다. 판매판에 계정·주간 순위를 넣을지 사용자가 정해야 한다. 넣으면 스토어 양식에 "수집 없음"이라고 쓸 수 없다. 루트 앱의 PR #92는 테스트를 통과했고 병합 결정만 남았다. PR #92와 #91은 둘 다 HANDOFF.md를 고쳐서, 나중에 병합하는 쪽에서 충돌이 날 수 있다.
-
