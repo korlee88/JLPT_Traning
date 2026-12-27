@@ -47,7 +47,7 @@ JLPT N3 학습 앱에 넣을 데이터를 만들어 줘. 결과는 **JSON 코드
 
 ## 이번에 할 일 (배치 1)
 
-`data/n3/` 폴더를 만들고 N3 어휘 데이터를 넣는다. **이번 배치는 아래 두 파일만** 만든다. 다른 파일(app.js, index.html, style.css, test/smoke.js, data/n4/**)은 **절대 수정하지 않는다.** 앱 코드와 테스트는 Claude가 맡는다.
+`data/n3/`에 N3 어휘 데이터를 넣는다. **새로 만드는 파일은 아래 두 개뿐**이고, 기존 파일은 `data/strokes.json`(글자 추가만)과 `HANDOFF.md`(기록)만 고친다. 다른 파일(app.js, index.html, style.css, test/**, data/n4/**, data/n3/mock/**, pwa/**)은 **절대 수정하지 않는다.** 앱 코드와 테스트는 Claude가 맡는다.
 
 1. `data/n3/kanji.json`: N3 한자 어휘 **100개**
 2. `data/n3/vocab.json`: N3 어휘 **100개** (kanji.json과 다른 단어여도 되고 겹쳐도 된다)
@@ -99,8 +99,8 @@ npm test
 
 ### 브랜치, PR, 기록
 
-1. 새 브랜치 `gpt/n3-batch1`을 만들어 커밋한다.
-2. **`main`을 대상으로 PR을 만든다.** (GitHub 기본 브랜치가 `main`이 아니다. 기본 브랜치에만 push하면 사이트에 반영되지 않는다.)
+1. 최신 `origin/main`에서 새 브랜치 `gpt/n3-batch1`을 만들어 커밋한다.
+2. **`main`을 대상으로 PR을 만든다.** `main`에 직접 push하지 않는다. `main`에 들어가면 바로 공개 배포된다.
 3. PR은 병합하지 않는다. Claude나 사용자가 점검하고 병합한다.
 4. `HANDOFF.md` §6 **맨 위에** 기록을 추가하고, 가장 오래된 항목을 지워 3개를 유지한다. 형식:
 ```
