@@ -487,6 +487,33 @@
     return buildVocabQuestion(level, entry.item, data.vocab, pickVocabMode(entry.item, entry.card, rng), rng);
   }
 
+  // 1.6.1에서 급수 사이 중복으로 지운 문맥 카드: 기록을 남은 쉬운 급수 카드로 옮긴다. 안 옮기면 약점 카드·복습 예보에 유령으로 남는다
+  var CTX_ID_MIGRATIONS = {
+    "c:n3:c3-kikikaesu": "c:n4:c4-kikikaesu", "c:n3:c3-sasou": "c:n4:c4-sasou",
+    "c:n3:c3-teiki-ken": "c:n4:c4-teiki", "c:n3:c3-suppai": "c:n4:c4-suppai",
+    "c:n3:c3-natsukashii": "c:n4:c4-natsukashii", "c:n1:c1-urazukeru": "c:n2:c2-urazukeru"
+  };
+  function migrateCtxRecords(cards, wrong) {
+    var nextCards = Object.assign({}, cards), nextWrong = Object.assign({}, wrong);
+    Object.keys(CTX_ID_MIGRATIONS).forEach(function (oldId) {
+      var id = CTX_ID_MIGRATIONS[oldId], oldCard = cards[oldId], newCard = cards[id];
+      var useOld = !!oldCard && (!newCard || (oldCard.r || 0) > (newCard.r || 0) ||
+        ((oldCard.r || 0) === (newCard.r || 0) && (oldCard.i || 0) > (newCard.i || 0)));
+      if (useOld) nextCards[id] = oldCard;
+      delete nextCards[oldId];
+      if (wrong[oldId]) {
+        if (!wrong[id] || useOld) {
+          var w = Object.assign({}, wrong[oldId]), level = id.split(":")[1];
+          if (Object.prototype.hasOwnProperty.call(w, "id")) w.id = id;
+          if (Object.prototype.hasOwnProperty.call(w, "level")) w.level = level;
+          if (Object.prototype.hasOwnProperty.call(w, "lv")) w.lv = level;
+          nextWrong[id] = w;
+        }
+        delete nextWrong[oldId];
+      }
+    });
+    return { cards: nextCards, wrong: nextWrong };
+  }
   // 앞으로 n일 동안 날마다 복습할 카드 수 (오늘 칸에는 밀린 것까지)
   function forecast(level, cards, today, days) {
     var out = [];
@@ -603,6 +630,7 @@
     hasKanji: hasKanji, isKana: isKana, readingVariants: readingVariants, wordReadingVariants: wordReadingVariants,
     splitExplanation: splitExplanation, readingDiff: readingDiff, kanjiMates: kanjiMates,
     gradeCard: gradeCard, qualityFromTime: qualityFromTime, isDue: isDue, isLeech: isLeech, cardStage: cardStage, LEECH: LEECH, REVIEW_CAP: REVIEW_CAP,
+    CTX_ID_MIGRATIONS: CTX_ID_MIGRATIONS, migrateCtxRecords: migrateCtxRecords,
     pickVocabMode: pickVocabMode, forecast: forecast, leeches: leeches,
     vocabId: vocabId, grammarId: grammarId, readingQId: readingQId, ctxId: ctxId, isLevelCard: isLevelCard, buildCtxQuestion: buildCtxQuestion,
     nextVariant: nextVariant, fullSentence: fullSentence,

@@ -5,7 +5,7 @@
   var syncAccount = window.StudySync;
   var KEY = "jlptpwa:v1";
   var RECOVERY_KEY = syncAccount.scope("jlptpwa:before-import");
-  var APP_VERSION = "1.6.0"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
+  var APP_VERSION = "1.6.1"; // sw.js의 VERSION("ns-" + 이 값)과 같이 올린다 — test/pwa-core.js가 확인한다
   var LEVEL_INFO = {
     n5: "기초 · 히라가나·기본 단어와 문형",
     n4: "초급 · 일상 회화와 기본 문법",
@@ -88,6 +88,8 @@
       .slice(-100).map(function (m) {
         return { level: m.level, day: m.day, total: num(m.total, 0, 1000, 0), correct: num(m.correct, 0, 1000, 0), pct: num(m.pct, 0, 100, 0), secs: num(m.secs, 0, 1e6, 0) };
       });
+    var migrated = C.migrateCtxRecords(out.cards, out.wrong);
+    out.cards = migrated.cards; out.wrong = migrated.wrong;
     return out;
   }
   var S = load();
@@ -1473,7 +1475,18 @@
           (q.mode !== "order" || strs(q.parts, 4) && strs(q.around, 2) && typeof q.full === "string" && q.star >= 0 && q.star < 4);
       });
       if (!ok) return null;
+      function listeningMarks(value) {
+        var marks = {};
+        if (!isObj(value)) return marks;
+        Object.keys(value).forEach(function (key) {
+          var i = Number(key);
+          if (String(i) === key && Number.isInteger(i) && i >= 0 && i < m.questions.length &&
+            m.questions[i].kind === "listening" && value[key] === 1) marks[key] = 1;
+        });
+        return marks;
+      }
       return {
+        heard: listeningMarks(m.heard), shownText: listeningMarks(m.shownText),
         level: m.level, minutes: num(m.minutes, 1, 300, 40), questions: m.questions,
         answers: m.answers.map(function (a, i) { a = Math.floor(+a); return a >= 0 && a < m.questions[i].choices.length ? a : -1; }),
         flags: isObj(m.flags) ? m.flags : {}, idx: Math.floor(num(m.idx, 0, m.questions.length - 1, 0)),
@@ -1565,15 +1578,15 @@
     };
     function remaining() { return Math.max(0, Math.round((endAt - clock()) / 1000)); }
     function elapsed() { return spentBefore + Math.round((clock() - resumedAt) / 1000); }
+    var heard = saved ? saved.heard : {}, shownText = saved ? saved.shownText : {};
     mockPersist = function () {
       try {
         localStorage.setItem(MOCK_KEY, JSON.stringify({ v: 1, level: mock.level, minutes: mock.minutes, questions: slim,
-          answers: answers, flags: flags, idx: idx, remaining: remaining(), elapsed: elapsed() }));
+          answers: answers, flags: flags, heard: heard, shownText: shownText, idx: idx, remaining: remaining(), elapsed: elapsed() }));
       } catch (e) { // 시험은 계속하되, 이어 풀 수 있다고 믿고 닫지 않게 한 번 알린다
         if (!saveWarned) { saveWarned = true; toast("저장 공간이 부족해 답안을 저장하지 못했습니다. 끝까지 풀고 제출해 주세요."); }
       }
     };
-    var heard = {}, shownText = {}; // 청해: 이미 한 번 들려준 문제, '글로 보기'를 누른 문제
     function draw() {
       var q = qs[idx], isLis = q.kind === "listening";
       var st = isLis ? lisChoiceState(q, false, shownText[idx]) : 2;
@@ -1626,7 +1639,7 @@
       // 청해는 처음 볼 때만 바로 들려준다 — 답을 고치러 돌아올 때마다 다시 울리면 방해가 된다
       if (isLis) {
         var cur = idx;
-        bindListening(q, { auto: !heard[cur], onReveal: function () { shownText[cur] = 1; if (idx === cur) draw(); } });
+        bindListening(q, { auto: !heard[cur], onReveal: function () { shownText[cur] = 1; mockPersist(); if (idx === cur) draw(); } });
         heard[cur] = 1;
       }
       mockPersist();

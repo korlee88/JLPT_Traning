@@ -213,9 +213,14 @@ levels.forEach((l) => {
 // 급수 사이의 같은 단어: 오늘의 학습에서 두 급수 카드가 따로 쌓이고, 진도 숫자가 부풀려진다.
 // 급수별 작업자가 병렬로 문항을 쓰므로 합칠 때 이 검사로 잡는다. 쉬운 급수 쪽을 남긴다.
 if (levels.length > 1) {
-  const owner = {};
+  const owner = {}, ctxOwner = {};
   levels.slice().sort((a, b) => Core.LEVELS.indexOf(a) - Core.LEVELS.indexOf(b)).forEach((l) => {
     const d = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "pwa", "data", l + ".json"), "utf8"));
+    (d.ctx || []).forEach((g) => {
+      const k = Core.plain(g.p);
+      if (ctxOwner[k] && ctxOwner[k] !== l) { console.log("  ✗ 급수 간 문맥 중복 " + k + ": " + ctxOwner[k] + " · " + l); bad++; }
+      else if (!ctxOwner[k]) ctxOwner[k] = l;
+    });
     (d.vocab || []).forEach((v) => {
       const k = v[0] + "|" + v[1];
       if (owner[k]) { console.log(`  ✗ 급수 간 중복 ${v[0]}(${v[1]}): ${owner[k]} · ${l} — ${l}에서 빼야 함`); bad++; }
