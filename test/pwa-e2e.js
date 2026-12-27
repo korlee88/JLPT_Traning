@@ -637,11 +637,30 @@ async function answerOne(page, pickCorrect) {
       await page.waitForTimeout(300);
       assert.strictEqual((await spoken()).length, n0, "이미 들은 문제로 돌아와도 다시 울리지 않는다");
       assert.strictEqual(await page.locator(".q-card .choice.picked").count(), 1);
+      await page.click("#lreveal");
+      assert.strictEqual(await page.locator(".q-card .lscript").count(), 1);
       await page.reload();
       await page.click("#mock-resume");
       await page.waitForSelector("#timer");
+      await page.waitForTimeout(300);
+      assert.strictEqual((await spoken()).length, 0, "이어 풀면 이미 들은 청해는 자동 재생하지 않는다");
+      assert.strictEqual(await page.locator(".q-card .lscript").count(), 1, "글로 보기 복원");
       assert.match(await page.textContent(".exam-head"), /청해/, "보던 청해 문제로 돌아온다");
       assert.strictEqual(await page.locator(".q-card .choice.picked").count(), 1, "청해 답안 복원");
+      // 두 필드가 없는 이전 저장본도 읽는다.
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("test-old-mock")) return;
+        sessionStorage.removeItem("test-old-mock");
+        const m = JSON.parse(localStorage.getItem("jlptpwa:mock"));
+        delete m.heard; delete m.shownText;
+        localStorage.setItem("jlptpwa:mock", JSON.stringify(m));
+      });
+      await page.evaluate(() => sessionStorage.setItem("test-old-mock", "1"));
+      await page.reload();
+      await page.click("#mock-resume");
+      await page.waitForSelector("#timer");
+      assert.match(await page.textContent(".exam-head"), /청해/);
+      assert.strictEqual(await page.locator(".q-card .choice.picked").count(), 1);
       assert.strictEqual(await page.locator("#view button", { hasText: "제출" }).count(), 1, "마지막 문제에도 제출 버튼은 하나");
       await page.click("#mnext");
       await page.waitForSelector(".result-score");

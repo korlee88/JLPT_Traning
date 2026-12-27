@@ -130,6 +130,28 @@ t("읽기 오답은 인쇄된 오쿠리가나·접두 가나를 바꾸지 않는
 
 const levels = C.LEVELS.map((l) => [l, require(`../pwa/data/${l}.json`)]);
 
+t("중복 문맥 카드 기록 이동", () => {
+  for (const [oldId, id] of Object.entries(C.CTX_ID_MIGRATIONS)) {
+    const [, oldLevel, oldKey] = oldId.split(":"), [, level, key] = id.split(":");
+    assert.ok(!levels.find(([l]) => l === oldLevel)[1].ctx.some(x => x.id === oldKey));
+    assert.ok(levels.find(([l]) => l === level)[1].ctx.some(x => x.id === key));
+  }
+  const oldId = "c:n3:c3-sasou", id = C.CTX_ID_MIGRATIONS[oldId], other = "c:n3:other";
+  const old = { r: 4, i: 5 }, newer = { r: 3, i: 99 }, unrelated = { r: 7, i: 3 };
+  const cards = { [oldId]: old, [id]: newer, [other]: unrelated };
+  const wrong = { [oldId]: { id: oldId, level: "n3", lv: "n3", n: 2 }, [id]: { lv: "n4", n: 1 } };
+  const result = C.migrateCtxRecords(cards, wrong);
+  assert.strictEqual(result.cards[id], old);
+  assert.deepStrictEqual(result.wrong[id], { id, level: "n4", lv: "n4", n: 2 });
+  assert.ok(!(oldId in result.cards) && !(oldId in result.wrong));
+  assert.strictEqual(result.cards[other], unrelated);
+  assert.deepStrictEqual(C.migrateCtxRecords(result.cards, result.wrong), result);
+  assert.strictEqual(cards[oldId], old);
+  assert.strictEqual(C.migrateCtxRecords({ [oldId]: { r: 3, i: 100 }, [id]: newer }, {}).cards[id].i, 100);
+  assert.strictEqual(C.migrateCtxRecords({ [oldId]: { r: 2, i: 100 }, [id]: newer }, {}).cards[id], newer);
+  assert.ok(C.migrateCtxRecords({}, { [oldId]: wrong[oldId] }).wrong[id]);
+});
+
 t("모든 급수: 모든 단어·모드에서 선택지 4개, 중복 없음, 정답 1개", () => {
   for (const [l, d] of levels) {
     const rng = C.rngFrom(42);

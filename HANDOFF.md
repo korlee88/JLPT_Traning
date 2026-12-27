@@ -6,7 +6,7 @@
 
 ## 1. 지금 앱 구성
 
-**판매용 PWA는 `pwa/`에 따로 있다**(N5~N1, 1.6.0. 2026-12-25부터 공개: https://korlee88.github.io/JLPT_Traning/pwa/ — `main`에 푸시하면 루트 앱과 함께 공개 배포된다). 아래 내용은 루트 개인용 앱 이야기다. PWA 설계는 `CLAUDE.md`의 '2026-12-24 판매용 PWA', 판매 준비와 확인 필요 목록은 `docs/SALES_CHECKLIST.md`, GPT 작업·검토 기록은 `docs/GPT_REVIEW.md`.
+**판매용 PWA는 `pwa/`에 따로 있다**(N5~N1, 1.6.1. 2026-12-25부터 공개: https://korlee88.github.io/JLPT_Traning/pwa/ — `main`에 푸시하면 루트 앱과 함께 공개 배포된다). 아래 내용은 루트 개인용 앱 이야기다. PWA 설계는 `CLAUDE.md`의 '2026-12-24 판매용 PWA', 판매 준비와 확인 필요 목록은 `docs/SALES_CHECKLIST.md`, GPT 작업·검토 기록은 `docs/GPT_REVIEW.md`.
 
 탭은 6개다: **암기 노트 · 홈 · 쪽지 공부 · 한자 기초 · 모의고사 · 일정** (3개씩 두 줄). 주소 해시로 탭을 연다(`#quiz` 등). 해시가 없으면 홈이 열린다.
 
@@ -84,20 +84,20 @@
 
 작업을 마친 에이전트가 **맨 위에** 하나 추가하고, 가장 오래된 항목은 지워 **3개만** 남긴다. 형식은 `AGENTS.md` §4를 따른다.
 
+### 2026-12-27 (4) · GPT+Claude · gpt/pwa-1.6.1
+- 한 일: PWA 1.6.1. N3 단어 160개(650 → 810)와 문맥 86개를 더했다. 모의고사를 이어 풀 때 청해의 '들음·글로 봄' 표시가 남는다. 급수 사이에 겹친 문맥 6개를 지우고, 그 학습 기록은 남은 쉬운 급수 카드로 옮긴다(`migrateCtxRecords`).
+- 검증: `npm run test:pwa`(형식 5개 급수, 단위 27개, 화면 25개)와 `npm test` 통과. 새 문맥 86개는 Claude 두 세션이 각각 읽었다. 정답을 가린 풀이는 하지 않았다.
+- main 반영: 이 PR.
+- 다음 사람에게: 새 문맥 86개에는 둘째 문장(`alt`)이 없어 복습 때 문장이 바뀌지 않는다. 실제 휴대폰 확인과 원어민 검수는 없다.
+
 ### 2026-12-27 (3) · GPT · gpt/n3-batch1
 - 한 일: `data/n3/kanji.json` 100개, `data/n3/vocab.json` 100개, `data/strokes.json` +128자. 문항은 GPT가 쓰고 Claude가 200개를 모두 읽어 검토했다. 획순은 Claude가 스크립트로 KanjiVG에서 받았다.
 - 검증: `npm run validate -- n3` 마지막 줄 `OK`. `npm test` 마지막 줄 `All smoke checks passed.` 어휘 100개는 정답을 가리고 GPT가 두 번 풀어 답이 둘이 되는 것을 고쳤다. 원어민 검수는 없다.
-- main 반영: 병합 대기(PR은 JLPT 세션이 만든다). 앱에서 N3를 켜는 작업은 포함하지 않았다.
+- main 반영: PR #98. 앱에서 N3를 켜는 작업은 포함하지 않았다.
 - 다음 사람에게: GPT가 PowerShell로 파일을 쓰다가 글자가 `?`로 깨져 95개를 잃었다. 다음 배치는 `codex exec --sandbox read-only --output-schema ... -o ...`로 답변만 JSON으로 받고 Claude가 저장하는 방식을 권한다.
 
 ### 2026-12-27 (2) · Claude · feat/pwa-question-variety
 - 한 일: PWA 1.6.0. 문법·문맥 974문항 중 973개에 둘째 문장을 붙이고 유의어 59개, 문장 배열 60개를 더했다. 복습할 때마다 문장이 바뀐다. 모의고사 저장 실패 알림과 화면이 가려진 동안 시계 멈춤도 넣었다. 문항은 GPT가 쓰고 Claude가 검토했다.
 - 검증: `npm test` 통과, `npm run test:pwa` 통과(형식 5개 급수, 단위 26개, 화면 25개). GPT 정답 블라인드 풀이에서 어긋난 문항은 Claude가 하나씩 판정해 고쳤다.
 - main 반영: `feat/pwa-question-variety` 커밋 1개를 PR 없이 `main`에 바로 올렸다(운영 노트북에 `gh`와 GitHub 웹 로그인이 없음, 1.5.0과 같은 방식).
-- 다음 사람에게: 남은 결함 둘. 모의고사를 이어 풀면 청해의 '들음·글로 봄' 표시가 초기화된다. 문맥 단어 6개가 급수 사이에 겹친다(예: 誘う N4·N3). 원어민 검수는 아직 없다.
-
-### 2026-12-27 · Claude · claude/default-branch-handoff
-- 한 일: PR #91을 '병합 전'으로 적은 문구와 `AGENTS.md`의 기본 브랜치 설명을 고쳤다. 문서만 바꿨다. GitHub 기본 브랜치는 사용자가 설정에서 `main`으로 바꿨다. 그전 기본 브랜치 `claude/wonderful-goldberg-4fvr9x`에만 있던 커밋은 0개이고, 브랜치는 지우지 않았다.
-- 검증: `npm test`와 `npm run test:pwa` 통과. PR #91 병합 커밋의 Pages 워크플로는 성공. 공개 페이지는 작업 환경에서 접속이 막혀 직접 보지 못했다.
-- main 반영: PR #94와 후속 문서 PR.
-- 다음 사람에게: 운영 노트북의 DB 백업 여부와 디스크 여유는 아직 확인하지 못했다. N3 어휘 배치 1은 사용자가 GPT에게 맡기기로 했다(`prompts/gpt-n3-content.md` B, 브랜치 `gpt/n3-batch1`). PR이 올라오면 Claude가 점검하고 병합한다.
+- 다음 사람에게: 남은 결함 둘은 1.6.1에서 고쳤다. 원어민 검수는 아직 없다.
