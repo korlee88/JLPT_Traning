@@ -84,6 +84,12 @@
 
 작업을 마친 에이전트가 **맨 위에** 하나 추가하고, 가장 오래된 항목은 지워 **3개만** 남긴다. 형식은 `AGENTS.md` §4를 따른다.
 
+### 2026-12-27 (3) · GPT · gpt/n3-batch1
+- 한 일: `data/n3/kanji.json` 100개, `data/n3/vocab.json` 100개, `data/strokes.json` +128자. 문항은 GPT가 쓰고 Claude가 200개를 모두 읽어 검토했다. 획순은 Claude가 스크립트로 KanjiVG에서 받았다.
+- 검증: `npm run validate -- n3` 마지막 줄 `OK`. `npm test` 마지막 줄 `All smoke checks passed.` 어휘 100개는 정답을 가리고 GPT가 두 번 풀어 답이 둘이 되는 것을 고쳤다. 원어민 검수는 없다.
+- main 반영: 병합 대기(PR은 JLPT 세션이 만든다). 앱에서 N3를 켜는 작업은 포함하지 않았다.
+- 다음 사람에게: GPT가 PowerShell로 파일을 쓰다가 글자가 `?`로 깨져 95개를 잃었다. 다음 배치는 `codex exec --sandbox read-only --output-schema ... -o ...`로 답변만 JSON으로 받고 Claude가 저장하는 방식을 권한다.
+
 ### 2026-12-27 (2) · Claude · feat/pwa-question-variety
 - 한 일: PWA 1.6.0. 문법·문맥 974문항 중 973개에 둘째 문장을 붙이고 유의어 59개, 문장 배열 60개를 더했다. 복습할 때마다 문장이 바뀐다. 모의고사 저장 실패 알림과 화면이 가려진 동안 시계 멈춤도 넣었다. 문항은 GPT가 쓰고 Claude가 검토했다.
 - 검증: `npm test` 통과, `npm run test:pwa` 통과(형식 5개 급수, 단위 26개, 화면 25개). GPT 정답 블라인드 풀이에서 어긋난 문항은 Claude가 하나씩 판정해 고쳤다.
@@ -95,9 +101,3 @@
 - 검증: `npm test`와 `npm run test:pwa` 통과. PR #91 병합 커밋의 Pages 워크플로는 성공. 공개 페이지는 작업 환경에서 접속이 막혀 직접 보지 못했다.
 - main 반영: PR #94와 후속 문서 PR.
 - 다음 사람에게: 운영 노트북의 DB 백업 여부와 디스크 여유는 아직 확인하지 못했다. N3 어휘 배치 1은 사용자가 GPT에게 맡기기로 했다(`prompts/gpt-n3-content.md` B, 브랜치 `gpt/n3-batch1`). PR이 올라오면 Claude가 점검하고 병합한다.
-
-### 2026-12-25 (3) · Claude · merge/pwa-release → main
-- 한 일: 사용자 결정("공개되도 문제없는 교육용")으로 PR #91(PWA 1.5.0)을 main에 병합해 GitHub Pages `/JLPT_Traning/pwa/`로 공개했다. 충돌은 루트 PR #92와 겹친 `CLAUDE.md`·`HANDOFF.md`뿐이라 양쪽을 모두 살렸다. 운영 노트북 서버도 1.5.0 코드로 다시 켰다(관리자 권한으로 남아 있던 옛 서버 프로세스를 사용자 승인으로 종료).
-- 검증: 병합본에서 `npm test`(smoke 전체)와 `npm run test:pwa`(검사기·로직·E2E 24단계, 320px·오프라인·새 버전·외부 요청 0건) 통과. 공개 주소의 `sw.js`가 `ns-1.5.0`인지 배포 후 확인.
-- main 반영: 이번 병합.
-- 다음 사람에게: 이제 main 푸시가 루트 앱과 PWA의 공개 배포다. 공개 주소에는 계정 서버가 없어 계정·주간 순위·신고 전송은 운영 노트북 서버(같은 Wi-Fi)에서만 된다. 공개판 사용자의 신고는 설정의 '내보내기' 파일로 받는다.
