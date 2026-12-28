@@ -60,6 +60,7 @@ function check(level) {
   const seenQ = new Map();
   function sentence(q, ko, w) {
     if (!ko || /[぀-ヿ]/.test(ko)) err(`${w}: 번역(ko) 없음/일본어 섞임`);
+    else if (/＿/.test(ko)) err(`${w}: 번역(ko)에 빈칸이 남음 — 답한 뒤 그대로 보이므로 정답을 채워 쓴다`);
     rubyOk(q.replace(/\[\[|\]\]/g, ""), w);
     const k = norm(q);
     if (seenQ.has(k)) err(`${w}: ${seenQ.get(k)}와 같은 문장`);
